@@ -20,10 +20,15 @@ export const compliance = {
   holds: (status = 'open') => get('/payroll/holds', { status }),
   hold: (runId, employeeId, reason) => post(`/payroll/runs/${runId}/holds`, { employeeId, reason }),
   release: (id, mode, note) => post(`/payroll/holds/${id}/release`, { mode, ...(note ? { note } : {}) }),
-  cancelHold: (id) => post(`/payroll/holds/${id}/cancel`),
+  cancelHold: (id, reason) => post(`/payroll/holds/${id}/cancel`, reason ? { reason } : {}),
+  // Rigo's Defer Payment (PP-23): a month's pay held before or after its run is calculated.
+  defer: (employeeId, bsYear, bsMonth, note) => post('/payroll/holds', { employeeId, bsYear, bsMonth, note }),
 
-  certificateUrl: (employeeId, kind, fiscalYearStart, purpose) =>
-    `/api/v1/payroll/certificates/${employeeId}${qs({ kind, fiscalYearStart, purpose })}`,
+  // format: detail | gross | gross_net (salary certificate); without one the company's default.
+  certificateUrl: (employeeId, kind, fiscalYearStart, purpose, format) =>
+    `/api/v1/payroll/certificates/${employeeId}${qs({ kind, fiscalYearStart, purpose, format })}`,
+  letterSettings: () => get('/payroll/letter-settings'),
+  saveLetterSettings: (b) => put('/payroll/letter-settings', b),
 
   // Payroll reports (PR-11): every report takes the shared filters as query parameters; the download is the same
   // query with format=csv.

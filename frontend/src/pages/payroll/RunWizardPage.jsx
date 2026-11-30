@@ -42,6 +42,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
+import { ledger as ledgerApi } from '../../api/ledger';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -55,6 +56,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { CalculationErrors } from './CalculationErrors';
 import { SalarySheet } from './SalarySheet';
 import { RunHolds } from './compliance/RunHolds';
 
@@ -285,6 +287,7 @@ export default function RunWizardPage() {
   const [removing, setRemoving] = useState(null);
   // RigoHR's "Check for ABS / UPL till" (AT-4): attendance is locked up to this day; later days are carried.
   const [cutoff, setCutoff] = useState(null);
+  const [calcErrors, setCalcErrors] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
   // The heads the chosen employee can take in this run: their salary structure's, less formula and built-in heads.
   const heads = useQuery(() => (inEmp ? payApi.inputHeads(id, inEmp) : Promise.resolve(null)), [id, inEmp]);
@@ -308,7 +311,9 @@ export default function RunWizardPage() {
       toast.ok(okMsg);
       await q.reload();
     } catch (e) {
-      toast.err(e);
+      // A calculation that stopped lists every employee to fix (PP-11).
+      if (e?.details?.constraint === 'calculation_errors' && e.details.errors?.length) setCalcErrors(e.details.errors);
+      else toast.err(e);
     } finally {
       setBusy(null);
     }
@@ -955,6 +960,19 @@ export default function RunWizardPage() {
                   SSF sheet
                 </Button>
                 <Button
+                  variant="default"
+                  leftSection={<IconDownload {...ICON} />}
+                  disabled={!locked}
+                  title="The salary journal of this run, by the voucher setting"
+                  onClick={() =>
+                    ledgerApi
+                      .runVoucherCsv(id, `salary-journal-${period.bs_year}-${String(period.bs_month).padStart(2, '0')}.csv`)
+                      .catch((e) => toast.err(e))
+                  }
+                >
+                  Voucher
+                </Button>
+                <Button
                   leftSection={<IconSend {...ICON} />}
                   disabled={!locked || published}
                   loading={busy === 'pub'}
@@ -1039,6 +1057,7 @@ export default function RunWizardPage() {
           </Group>
         </Stack>
       </Modal>
+      <CalculationErrors errors={calcErrors} onClose={() => setCalcErrors(null)} />
       <Modal opened={addInput} onClose={() => setAddInput(false)} title="Add one-time input" centered>
         <Stack>
           <EmployeePicker value={inEmp} onChange={setInEmp} required />

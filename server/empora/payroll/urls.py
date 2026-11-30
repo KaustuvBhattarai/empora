@@ -1,11 +1,40 @@
 from django.urls import path
 
 from . import api as a
+from . import api_ledger as g
+from . import api_pay as y
 
 P = 'api/v1/payroll/'
 
 urlpatterns = [
     # JSON (TS paths under /api/v1/payroll)
+    path(P + 'employees/<str:id>/pay', y.employee_pay, name='api_employee_pay'),
+    path(P + 'employees/<str:id>/pay/revise', y.employee_pay_revise, name='api_employee_pay_revise'),
+    path(P + 'employees/<str:id>/pay/assign', y.employee_pay_assign, name='api_employee_pay_assign'),
+    path(P + 'employees/<str:id>/pay/disable', y.employee_pay_disable, name='api_employee_pay_disable'),
+    path(P + 'employees/<str:id>/pay/remove', y.employee_pay_remove, name='api_employee_pay_remove'),
+    path(P + 'employees/<str:id>/pay/history', y.employee_pay_history, name='api_employee_pay_history'),
+    path(P + 'overview', y.payroll_overview, name='api_payroll_overview'),
+    path(P + 'advance-rule', y.advance_rule, name='api_advance_rule'),
+    path(P + 'reset-rules', y.reset_rules_view, name='api_reset_rules'),
+    path('api/v1/me/advance-requests', y.my_advance_requests, name='api_my_advance_requests'),
+    path('api/v1/me/advance-requests/<str:id>/cancel', y.my_advance_request_cancel, name='api_my_advance_request_cancel'),
+    path(P + 'pay/assign-bulk', y.pay_assign_bulk, name='api_pay_assign_bulk'),
+    path(P + 'runs/<uuid:id>/arrears', y.run_arrears, name='api_run_arrears'),
+    path(P + 'runs/<uuid:id>/arrears/import', y.run_arrears_import, name='api_run_arrears_import'),
+    path(P + 'runs/<uuid:id>/arrears/<uuid:employee_id>', y.run_arrears_override, name='api_run_arrears_override'),
+    path(P + 'pay-change-batches', y.pay_change_batches, name='api_pay_change_batches'),
+    path(P + 'pay-change-batches/<uuid:id>', y.pay_change_batch, name='api_pay_change_batch'),
+    path(P + 'pay-change-batches/<uuid:id>/find', y.pay_change_batch_find, name='api_pay_change_batch_find'),
+    path(P + 'pay-change-batches/<uuid:id>/rows/import', y.pay_change_batch_import, name='api_pay_change_batch_import'),
+    path(P + 'pay-change-batches/<uuid:id>/submit', y.pay_change_batch_submit, name='api_pay_change_batch_submit'),
+    path(P + 'pay-change-batches/<uuid:id>/cancel', y.pay_change_batch_cancel, name='api_pay_change_batch_cancel'),
+    path(P + 'pay-changes', y.pay_changes_view, name='api_pay_changes'),
+    path(P + 'pay-changes/<str:id>', y.pay_change_detail, name='api_pay_change'),
+    path(P + 'pay-changes/<str:id>/cancel', y.pay_change_cancel, name='api_pay_change_cancel'),
+    path(P + 'pay-stops', y.pay_stops_view, name='api_pay_stops'),
+    path(P + 'pay-stops/<str:id>/resume', y.pay_stop_resume, name='api_pay_stop_resume'),
+    path(P + 'pay-stops/<str:id>/cancel', y.pay_stop_cancel, name='api_pay_stop_cancel'),
     path(P + 'rules', a.rules, name='api_rules'),
     path(P + 'rules/<str:id>/approve', a.rule_approve, name='api_rule_approve'),
     path(P + 'components', a.components, name='api_components'),
@@ -18,7 +47,18 @@ urlpatterns = [
     path(P + 'declarations', a.declarations, name='api_declarations'),
     path(P + 'declarations/<str:employee_id>/verify', a.declaration_verify, name='api_declaration_verify'),
     path(P + 'loans', a.loans, name='api_loans'),
+    path(P + 'loans/preview', g.loan_preview, name='api_loan_preview'),
+    path(P + 'loans/import', g.loan_import, name='api_loan_import'),
+    path(P + 'loans/<str:id>/schedule', g.loan_schedule, name='api_loan_schedule'),
     path(P + 'loans/<str:id>', a.loan, name='api_loan'),
+    path(P + 'loan-schemes', g.loan_schemes, name='api_loan_schemes'),
+    path(P + 'loan-schemes/<str:id>', g.loan_scheme, name='api_loan_scheme'),
+    path(P + 'gl-accounts', g.gl_accounts, name='api_gl_accounts'),
+    path(P + 'gl-accounts/rigo', g.gl_rigo_setting, name='api_gl_rigo_setting'),
+    path(P + 'gl-accounts/<str:id>', g.gl_account, name='api_gl_account'),
+    path(P + 'gl-mappings', g.gl_mappings, name='api_gl_mappings'),
+    path(P + 'employee-ledger-codes', g.employee_ledger_codes, name='api_employee_ledger_codes'),
+    path(P + 'employee-ledger-codes/import', g.employee_ledger_codes_import, name='api_employee_ledger_codes_import'),
     path(P + 'periods', a.periods, name='api_periods'),
     path(P + 'periods/next', a.period_next, name='api_period_next'),
     path(P + 'runs', a.runs, name='api_runs'),
@@ -45,6 +85,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/holds', a.run_holds, name='api_run_holds'),
     path(P + 'runs/<str:id>/ssf-sheet.csv', a.run_ssf_sheet, name='api_run_ssf_sheet'),
     path(P + 'runs/<str:id>/salary-sheet', a.run_salary_sheet, name='api_run_salary_sheet'),
+    path(P + 'runs/<str:id>/voucher', g.run_voucher, name='api_run_voucher'),
     path(P + 'payslips', a.payslips, name='api_payslips'),
     path(P + 'payslips/<str:id>', a.payslip, name='api_payslip'),
     path(P + 'payslips/<str:id>/html', a.payslip_html, name='api_payslip_html'),
@@ -62,6 +103,7 @@ urlpatterns = [
     path(P + 'holds/<str:id>/release', a.hold_release, name='api_hold_release'),
     path(P + 'holds/<str:id>/cancel', a.hold_cancel, name='api_hold_cancel'),
     path(P + 'certificates/<str:employee>', a.certificate, name='api_certificate'),
+    path(P + 'letter-settings', a.letter_settings, name='api_letter_settings'),
     path(P + 'reports/annual-tax', a.report_annual_tax, name='api_report_annual_tax'),
     path(P + 'reports/tax-deposit', a.report_tax_deposit, name='api_report_tax_deposit'),
     path(P + 'reports/retirement-deposit', a.report_retirement_deposit, name='api_report_retirement_deposit'),
@@ -72,5 +114,6 @@ urlpatterns = [
     path(P + 'reports/periods', a.report_periods, name='api_report_periods'),
     path(P + 'reports/filter-options', a.report_filter_options, name='api_report_filter_options'),
     path(P + 'reports/backdated-changes', a.report_backdated_changes, name='api_report_backdated_changes'),
+    path(P + 'reports/journal', g.report_journal, name='api_report_journal'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
 ]

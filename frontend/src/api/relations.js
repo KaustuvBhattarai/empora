@@ -104,5 +104,8 @@ export const relations = {
   registerDevice: (token, label) => post('/relations/devices/register', { token, label }),
   removeDevice: (id) => del(`/relations/devices/mine/${id}`),
   devices: (status = 'all') => get('/relations/devices', { status }),
+  // Rigo's tabs: all, changes, registered, unregistered (people), terminated.
+  deviceRegister: (view = 'all') => get('/relations/devices', { view }),
+  deviceHistory: (employeeId) => get('/relations/devices/history', { employeeId }),
   decideDevice: (id, action) => post(`/relations/devices/${id}/${action}`),
 };

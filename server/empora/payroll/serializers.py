@@ -176,6 +176,10 @@ class AssignmentIn(serializers.Serializer):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wageRate times the days or hours paid.
     wageBasis = serializers.ChoiceField(['monthly', 'daily', 'hourly'], required=False)
     wageRate = amount(required=False, allow_null=True)
+    # The pay change (PS-8): Rigo's event reason, the note, and the structure heads disabled from this start.
+    reasonCode = text(max=60, required=False, null=True)
+    note = text(max=1000, required=False, null=True)
+    disabledCodes = serializers.ListField(child=text(min=1, max=60), required=False, max_length=200)
 
     def get_fields(self):
         fields = super().get_fields()
@@ -217,22 +221,7 @@ class DeclarationVerifyIn(serializers.Serializer):
         return attrs
 
 
-class LoanIn(serializers.Serializer):
-    employeeId = serializers.UUIDField()
-    kind = serializers.ChoiceField(('loan', 'advance'), default='loan')
-    principal = money()
-    emi = money()
-    startBsYear = serializers.IntegerField()
-    startBsMonth = bs_month()
-    note = text(required=False)
-
-
-class LoanPatchIn(serializers.Serializer):
-    """Change the instalment, pause or resume recovery, or close a loan (with a reason when money is still owed)."""
-    emi = money(required=False)
-    status = serializers.ChoiceField(('active', 'paused', 'closed'), required=False)
-    note = text(max=500, required=False, null=True)
-    reason = text(trim=True, max=500, required=False)
+# Loans and advances: empora/payroll/loans.py (LoanPlanIn, LoanPatchIn).
 
 
 # ---------------------------------------------------------------- periods and runs
@@ -360,10 +349,22 @@ class ReleaseIn(serializers.Serializer):
     note = text(trim=True, max=500, required=False)
 
 
+CERTIFICATE_FORMATS = ('detail', 'gross', 'gross_net')
+
+
 class CertificateQueryIn(serializers.Serializer):
     fiscalYearStart = fiscal_year(required=False)
     kind = serializers.ChoiceField(('tax', 'salary'), default='tax')
     purpose = text(trim=True, max=120, required=False)
+    # Rigo's salary certificate formats; without one the company's default (letter settings).
+    format = serializers.ChoiceField(CERTIFICATE_FORMATS, required=False)
+
+
+class LetterSettingsIn(serializers.Serializer):
+    """Rigo's Letter Configuration: top margin (mm, room for letterhead) and footer text, plus the default format."""
+    topMarginMm = serializers.IntegerField(min_value=0, max_value=100, default=0)
+    footerText = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
+    defaultFormat = serializers.ChoiceField(CERTIFICATE_FORMATS, default='detail')
 
 
 def _format():

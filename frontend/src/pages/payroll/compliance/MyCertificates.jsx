@@ -2,7 +2,10 @@ import { Button, Group, Paper, Text } from '@mantine/core';
 import { IconFileCertificate } from '@tabler/icons-react';
 import { compliance } from '../../../api/compliance';
 
-/** Employee: open my tax certificate (for the selected fiscal year) or a salary certificate, as printable pages. */
+/**
+ * Employee: open my tax certificate (for the selected fiscal year) or a salary certificate, as printable pages. The salary
+ * certificate comes in the company's default format (Payroll reports, Certificates, Letter settings), as HR's does.
+ */
 export function MyCertificates({ fiscalYearStart }) {
   const open = (kind) => window.open(compliance.certificateUrl('me', kind, fiscalYearStart), '_blank', 'noopener');
   return (

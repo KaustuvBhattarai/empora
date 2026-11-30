@@ -1701,6 +1701,12 @@ def remove_my_device(user: AuthUser, id_: str) -> dict:
 def list_devices(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = validate(DevicesQueryIn, _q(query))
+    if q.get('view'):
+        from . import device_register
+        cid = company_id_of(user)
+        required = relations_policy(cid)['registeredDevicesOnly']
+        return {**device_register.view_rows(cid, q['view'], required), 'counts': device_register.counts(cid, required),
+                'required': required}
     rs = (apply(DeviceFilter, q, devices_of(company_id_of(user))).order_by(_flag(Q(status=DStatus.PENDING)).desc(), '-requested_at')
           .values('id', 'employee_id', 'label', 'user_agent', 'status', 'requested_at', 'decided_at', 'last_used_at',
                   employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'))[:500])
@@ -1713,20 +1719,25 @@ def decide_device(user: AuthUser, id_: str, action: str) -> dict:
     if action not in DEVICE_ACTIONS:
         raise ValidationError([{'path': '', 'message': choice_message(DEVICE_ACTIONS)}])
     company_id = company_id_of(user)
-    nxt = {'approve': DStatus.APPROVED, 'reject': DStatus.REJECTED, 'revoke': DStatus.REVOKED}[action]
+    nxt = {'approve': DStatus.APPROVED, 'reject': DStatus.REJECTED, 'revoke': DStatus.REVOKED, 'reset': DStatus.REVOKED}[action]
     if action == 'approve' and not has_role(user, 'admin') and user.employee_id:
         if devices_of(company_id).filter(pk=id_, employee_id=user.employee_id).exists():
             raise ForbiddenError('someone else must approve your own clock-in device')
-    from_ = (DStatus.APPROVED, DStatus.PENDING) if action == 'revoke' else (DStatus.PENDING,)
+    from_ = ((DStatus.APPROVED, DStatus.PENDING) if action == 'revoke' else (DStatus.APPROVED,) if action == 'reset'
+             else (DStatus.PENDING,))
     with transaction.atomic():
         u = devices_of(company_id).select_for_update().filter(pk=id_, status__in=from_).values('employee_id', 'label').first()
         if not u:
             raise ConflictError('this device cannot be changed that way')
-        RegisteredDevice.objects.filter(pk=id_).update(status=nxt, decided_by_id=user.id, decided_at=Now())
+        sets = {'status': nxt, 'decided_by_id': user.id, 'decided_at': Now()}
+        if action == 'reset':
+            from .device_register import RESET_PREFIX
+            sets['token_hash'] = f'{RESET_PREFIX}{id_}'          # the same phone may register again
+        RegisteredDevice.objects.filter(pk=id_).update(**sets)
         audit(action, 'registered_device', actor_id=user.id, row_id=id_)
         eid = str(u['employee_id'])
         uid = user_id_for_employee(eid)
-        if uid and action != 'revoke':
+        if uid and action not in ('revoke', 'reset'):
             notify(company_id=company_id, user_id=uid, employee_id=eid, template='relations.device.decided',
                    title='Device approved' if action == 'approve' else 'Device not approved',
                    body=f'"{u["label"]}" {"can now be used to clock in" if action == "approve" else "was not approved for clock-in"}.',

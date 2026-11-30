@@ -667,6 +667,17 @@ export default function SettingsPage() {
                   ],
                 },
                 {
+                  key: 'stoppedPay',
+                  label: 'Stopped pay when pay resumes',
+                  type: 'select',
+                  default: 'not_paid',
+                  options: [
+                    { value: 'not_paid', label: 'Not paid back' },
+                    { value: 'paid_on_resume', label: 'Paid back in the next pay run' },
+                  ],
+                  hint: 'Whether the days a stop held back are paid once pay resumes. Paid back, they come as arrears in the next regular pay run.',
+                },
+                {
                   key: 'encashmentDivisor',
                   label: 'Leave encashment divisor',
                   type: 'select',

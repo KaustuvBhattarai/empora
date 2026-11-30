@@ -1,8 +1,9 @@
 import { Anchor, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { useDebouncedValue } from '@mantine/hooks';
-import { IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconDownload, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { settings as settingsApi } from '../../api';
 import { lifecycle } from '../../api/lifecycle';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -13,6 +14,7 @@ import { fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { AssetImport } from './AssetImport';
 
 const ICON = { size: 16, stroke: 1.6 };
 const CONDITIONS = [
@@ -23,8 +25,16 @@ const CONDITIONS = [
   { value: 'damaged', label: 'Damaged' },
   { value: 'lost', label: 'Lost' },
 ];
-const STATUS_TONE = { available: 'success', assigned: 'info', retired: 'neutral' };
-const STATUSES = ['all', 'assigned', 'available', 'retired'];
+const STATUS_TONE = { available: 'success', assigned: 'info', retired: 'neutral', given_away: 'neutral' };
+const STATUS_LABEL = { available: 'Available', assigned: 'With someone', retired: 'Retired', given_away: 'Given away' };
+const STATUSES = ['all', 'assigned', 'available', 'retired', 'given_away'];
+// What became of the asset at its return (Rigo's return treatment).
+const TREATMENTS = [
+  { value: 'returned', label: 'Returned' },
+  { value: 'personal_use', label: 'Personal use' },
+  { value: 'disposed', label: 'Disposed' },
+];
+const TREATMENT_LABEL = Object.fromEntries(TREATMENTS.map((t) => [t.value, t.label]));
 
 /** The asset type, with a way to add a new type on the spot (the API could, the screen could not: audit 04 §13 C11). */
 function AssetTypeField({ value, onChange, types, onAdded }) {
@@ -142,7 +152,7 @@ function AssetDetail({ asset, types, onTypesChanged, onClose, onChanged }) {
           <Button variant="subtle" color="red" loading={busy} onClick={() => save({ status: 'retired' }, 'Asset retired.')}>
             Retire asset
           </Button>
-        ) : asset.status === 'retired' ? (
+        ) : asset.status === 'retired' || asset.status === 'given_away' ? (
           <Button variant="subtle" loading={busy} onClick={() => save({ status: 'available' }, 'Asset is available again.')}>
             Make available again
           </Button>
@@ -182,7 +192,17 @@ function AssetDetail({ asset, types, onTypesChanged, onClose, onChanged }) {
             {
               key: 'in',
               header: 'Returned',
-              render: (h) => <span className="num">{h.returned_on ? fmtAd(h.returned_on) : 'Still held'}</span>,
+              render: (h) =>
+                h.returned_on ? (
+                  <Text size="sm">
+                    <span className="num">{fmtAd(h.returned_on)}</span>
+                    {h.return_treatment && h.return_treatment !== 'returned'
+                      ? `, ${TREATMENT_LABEL[h.return_treatment].toLowerCase()}`
+                      : ''}
+                  </Text>
+                ) : (
+                  'Still held'
+                ),
             },
             {
               key: 'cond',
@@ -203,8 +223,9 @@ function AssetDetail({ asset, types, onTypesChanged, onClose, onChanged }) {
 
 /** Company assets (laptops, phones, ID cards) and who holds them. Assets still held block an exit from completing. */
 export function AssetsPanel() {
-  // Filters in the URL (`status`, `search`); the search is written a moment after typing stops.
-  const [f, setFilters] = useUrlFilters({ status: 'all', search: '' });
+  // Filters in the URL (`status`, `search`, the holder's `branchId`, `orgUnitId` and `jobLevel`); the search is written a
+  // moment after typing stops.
+  const [f, setFilters] = useUrlFilters({ status: 'all', search: '', branchId: '', orgUnitId: '', jobLevel: '' });
   const status = STATUSES.includes(f.status) ? f.status : 'all';
   const search = f.search.trim();
   const [searchInput, setSearchInput] = useState(f.search);
@@ -212,8 +233,20 @@ export function AssetsPanel() {
   useEffect(() => {
     if (typed !== f.search) setFilters({ search: typed });
   }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const q = useQuery(() => lifecycle.assets({ ...(status !== 'all' ? { status } : {}), ...(search ? { search } : {}) }), [status, search]);
+  const params = {
+    ...(status !== 'all' ? { status } : {}),
+    ...(search ? { search } : {}),
+    ...(f.branchId ? { branchId: f.branchId } : {}),
+    ...(f.orgUnitId ? { orgUnitId: f.orgUnitId } : {}),
+    ...(f.jobLevel ? { jobLevel: f.jobLevel } : {}),
+  };
+  const filtered = Object.keys(params).length > 0;
+  const q = useQuery(() => lifecycle.assets(params), [status, search, f.branchId, f.orgUnitId, f.jobLevel]);
   const types = useQuery(() => lifecycle.assetTypes(), []);
+  const branches = useQuery(() => settingsApi.branches(), []);
+  const units = useQuery(() => settingsApi.orgUnits(), []);
+  const [importing, setImporting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [create, setCreate] = useState(null);
   const [assign, setAssign] = useState(null);
   const [ret, setRet] = useState(null);
@@ -237,13 +270,36 @@ export function AssetsPanel() {
       <SectionTitle
         hint="Hand equipment to people and record its return. Someone cannot finish their exit while they still hold an asset."
         actions={
-          <Button
-            size="sm"
-            leftSection={<IconPlus {...ICON} />}
-            onClick={() => setCreate({ tag: '', name: '', typeId: null, serial: '', condition: 'good', purchaseDate: null, cost: '' })}
-          >
-            Add asset
-          </Button>
+          <Group gap="xs">
+            <Button
+              size="sm"
+              variant="default"
+              leftSection={<IconDownload {...ICON} />}
+              loading={downloading}
+              onClick={async () => {
+                setDownloading(true);
+                try {
+                  await lifecycle.assetsCsv(params);
+                } catch (e) {
+                  toast.err(e);
+                } finally {
+                  setDownloading(false);
+                }
+              }}
+            >
+              Download
+            </Button>
+            <Button size="sm" variant="default" leftSection={<IconUpload {...ICON} />} onClick={() => setImporting(true)}>
+              Import
+            </Button>
+            <Button
+              size="sm"
+              leftSection={<IconPlus {...ICON} />}
+              onClick={() => setCreate({ tag: '', name: '', typeId: null, serial: '', condition: 'good', purchaseDate: null, cost: '' })}
+            >
+              Add asset
+            </Button>
+          </Group>
         }
       >
         Assets
@@ -253,12 +309,37 @@ export function AssetsPanel() {
           value={status}
           onChange={(v) => setFilters({ status: v })}
           aria-label="Which assets"
-          data={[
-            { value: 'all', label: 'All' },
-            { value: 'assigned', label: 'With someone' },
-            { value: 'available', label: 'Available' },
-            { value: 'retired', label: 'Retired' },
-          ]}
+          data={STATUSES.map((s) => ({ value: s, label: s === 'all' ? 'All' : STATUS_LABEL[s] }))}
+        />
+        <Select
+          aria-label="Holder's branch"
+          placeholder="All branches"
+          clearable
+          searchable
+          value={f.branchId || null}
+          onChange={(v) => setFilters({ branchId: v ?? '' })}
+          data={(branches.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+          w={180}
+        />
+        <Select
+          aria-label="Holder's department"
+          placeholder="All departments"
+          clearable
+          searchable
+          value={f.orgUnitId || null}
+          onChange={(v) => setFilters({ orgUnitId: v ?? '' })}
+          data={(units.data?.orgUnits ?? []).map((u) => ({ value: u.id, label: u.name_en }))}
+          w={200}
+        />
+        <Select
+          aria-label="Holder's level"
+          placeholder="All levels"
+          clearable
+          searchable
+          value={f.jobLevel || null}
+          onChange={(v) => setFilters({ jobLevel: v ?? '' })}
+          data={q.data?.levels ?? (f.jobLevel ? [f.jobLevel] : [])}
+          w={160}
         />
         <TextInput
           placeholder="Search tag, name or serial"
@@ -279,10 +360,8 @@ export function AssetsPanel() {
         onRetry={() => void q.reload()}
         onRowClick={(a) => setDetail(a)}
         rowLabel={(a) => `Open ${a.name} (${a.tag})`}
-        emptyTitle={status !== 'all' || search ? 'No assets match these filters' : 'No assets recorded'}
-        emptyHint={
-          status !== 'all' || search ? 'Clear the search or pick All.' : 'Add laptops, phones and ID cards to track who holds them.'
-        }
+        emptyTitle={filtered ? 'No assets match these filters' : 'No assets recorded'}
+        emptyHint={filtered ? 'Clear the filters or pick All.' : 'Add laptops, phones and ID cards to track who holds them.'}
         columns={[
           {
             key: 'tag',
@@ -303,11 +382,7 @@ export function AssetsPanel() {
           {
             key: 'status',
             header: 'Status',
-            render: (a) => (
-              <StatusPill tone={STATUS_TONE[a.status]}>
-                {a.status === 'assigned' ? 'With someone' : a.status.charAt(0).toUpperCase() + a.status.slice(1)}
-              </StatusPill>
-            ),
+            render: (a) => <StatusPill tone={STATUS_TONE[a.status] ?? 'neutral'}>{STATUS_LABEL[a.status] ?? a.status}</StatusPill>,
           },
           {
             key: 'holder',
@@ -317,7 +392,7 @@ export function AssetsPanel() {
                 <div>
                   <Text size="sm">{a.employee_name}</Text>
                   <Text size="xs" c="dimmed">
-                    since {fmtAd(a.assigned_on)}
+                    {[a.department_name ?? a.branch_name, `since ${fmtAd(a.assigned_on)}`].filter(Boolean).join(', ')}
                   </Text>
                 </div>
               ) : (
@@ -342,7 +417,11 @@ export function AssetsPanel() {
             align: 'right',
             render: (a) =>
               a.status === 'assigned' ? (
-                <Button size="xs" variant="default" onClick={() => setRet({ asset: a, condition: a.condition, on: todayNpt(), notes: '' })}>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => setRet({ asset: a, condition: a.condition, treatment: 'returned', on: todayNpt(), notes: '' })}
+                >
                   Record return
                 </Button>
               ) : a.status === 'available' ? (
@@ -504,8 +583,16 @@ export function AssetsPanel() {
         {ret ? (
           <Stack>
             <Text size="sm" c="dimmed">
-              From {ret.asset.employee_name}. Choose Lost if it was not returned; the asset is then retired.
+              From {ret.asset.employee_name}. Personal use: they keep it and the asset is marked given away. Disposed, or a condition of
+              Lost: the asset is retired.
             </Text>
+            <SegmentedControl
+              aria-label="Return treatment"
+              value={ret.treatment}
+              onChange={(v) => setRet({ ...ret, treatment: v })}
+              data={TREATMENTS}
+              fullWidth
+            />
             <Select
               label="Condition on return"
               value={ret.condition}
@@ -532,6 +619,7 @@ export function AssetsPanel() {
                     () =>
                       lifecycle.returnAsset(ret.asset.id, {
                         condition: ret.condition,
+                        treatment: ret.treatment,
                         ...(ret.on ? { returnedOn: ret.on } : {}),
                         notes: ret.notes || null,
                       }),
@@ -546,6 +634,15 @@ export function AssetsPanel() {
           </Stack>
         ) : null}
       </Modal>
+
+      <AssetImport
+        opened={importing}
+        onClose={() => setImporting(false)}
+        onLoaded={() => {
+          void q.reload();
+          void types.reload();
+        }}
+      />
     </Stack>
   );
 }

@@ -457,7 +457,8 @@ def test_branch_audiences_only_reach_that_branch(a):
 def test_employees_read_and_acknowledge_hr_sees_who_has_and_reminds_the_rest(a):
     pid = _handbook(a)
     mine = a.sita.get('/documents/policies').json()['policies']
-    assert set(mine[0]) == {'id', 'title', 'description', 'requires_ack', 'published_at', 'filename', 'my_ack_at', 'in_audience'}
+    assert set(mine[0]) == {'id', 'title', 'description', 'requires_ack', 'published_at', 'filename', 'my_ack_at', 'in_audience',
+                            'kind', 'category_name', 'ack_text'}
     assert (mine[0]['id'], mine[0]['my_ack_at'], mine[0]['in_audience']) == (pid, None, True)
     f = a.sita.get(f'/documents/policies/{pid}/file')
     assert f.status_code == 200 and 'application/pdf' in f['Content-Type']

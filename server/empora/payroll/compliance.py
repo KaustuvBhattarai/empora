@@ -18,7 +18,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Now
+from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import amount_in_words_en, format_npr, optimum_cit
@@ -31,7 +31,7 @@ from empora.core.clock import npt_today
 from empora.core.crypto import field_cipher
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.scoping import as_uuid
-from empora.core.settings_store import get_setting
+from empora.core.settings_store import get_setting, put_setting
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Company, Employee, LeaveLedger, PayrollHold, PayrollOpeningBalance, PayrollPeriod, PayrollRun, Payslip,
                               PayslipLine, SalaryAssignment, SalaryComponent, TaxDeclaration)
@@ -42,8 +42,8 @@ from .filters import HoldFilter
 from .numbers import fx, iso
 from .queries import department_on, locked_payslips
 from .salary_sheet import esc
-from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, LiabilityQueryIn, MonthQueryIn,
-                          OpeningIn, OpeningsQueryIn, ReleaseIn, VarianceQueryIn)
+from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, LetterSettingsIn, LiabilityQueryIn,
+                          MonthQueryIn, OpeningIn, OpeningsQueryIn, ReleaseIn, VarianceQueryIn)
 from .tax_savings import current_fiscal_year_start, estimate_input, fy_label
 
 Status = PayrollHold.Status
@@ -115,7 +115,7 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
     if published_only:
         slips_qs = slips_qs.filter(published_at__isnull=False)
     slips = list(slips_qs.order_by('run__period__start_ad', 'run__locked_at').values(
-        'id', 'employee_id', 'gross', 'taxable', 'tds', bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
+        'id', 'employee_id', 'gross', 'taxable', 'tds', 'net', bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
         tax=F('inputs_snapshot__result__tax'), start_ad=F('run__period__start_ad')))
     lines = (PayslipLine.objects.filter(payslip_id__in=[sl['id'] for sl in slips], type__in=PAID_LINE_TYPES)
              .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
@@ -200,6 +200,7 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                     'retirementEmployee': to_fixed(total('ssfEe') + total('pfEe') + total('cit') + obv('retirement_employee'), 2),
                     'retirementEmployer': to_fixed(total('ssfEr') + total('pfEr') + total('gratuity') + obv('retirement_employer'), 2),
                     'cit': to_fixed(total('cit'), 2),
+                    'net': to_fixed(sum((D(sl['net']) for sl in mine), D(0)), 2),
                 },
                 'tax': tax, 'balance': to_fixed(D(tax['annualTax']) - tds_total, 2) if tax else None,
             })
@@ -239,14 +240,34 @@ PAGE_CSS = ('body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",R
             'table{width:100%;border-collapse:collapse;margin:8px 0 14px}th{text-align:left;font-weight:600;color:#4b5060;font-size:11.5px;border-bottom:1px solid #d9dbe0;padding:5px 4px}\n'
             'td{border-bottom:1px solid #eeeff2;padding:5px 4px}.n{text-align:right;font-variant-numeric:tabular-nums}tr.t td{font-weight:600;border-top:1px solid #9aa0aa}\n'
             'h2{font-size:13.5px;margin:18px 0 4px}.note{font-size:11px;color:#6b707b}.sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:48px}.sign div{border-top:1px solid #9aa0aa;padding-top:4px;color:#4b5060}\n'
-            '.draft{background:#fff4e5;color:#8a4b00;padding:8px 12px;border-radius:8px;margin-bottom:10px}@media print{body{margin:8mm auto}}')
+            '.draft{background:#fff4e5;color:#8a4b00;padding:8px 12px;border-radius:8px;margin-bottom:10px}@media print{body{margin:8mm auto}}\n'
+            '.foot{margin-top:28px;border-top:1px solid #d9dbe0;padding-top:6px;font-size:11px;color:#6b707b;text-align:center;white-space:pre-line}')
+
+# Rigo's salary certificate formats and Letter Configuration (docs/rigo-parity/08-payroll-setup.md PS-15).
+CERTIFICATE_FORMATS = {'detail': 'Income Details', 'gross': 'Summary - Gross Pay Only', 'gross_net': 'Summary - Gross Pay & Net Pay'}
+LETTER_KEY = 'payroll.letter'
+LETTER_DEFAULTS = {'topMarginMm': 0, 'footerText': '', 'defaultFormat': 'detail'}
+
+
+def letter_settings(company_id: str) -> dict:
+    v = get_setting(company_id, LETTER_KEY, {}) or {}
+    return {**LETTER_DEFAULTS, **{k: v[k] for k in LETTER_DEFAULTS if k in v}}
 
 
 def page_head(co: dict, title: str) -> str:
     logo = f'<img src="{esc(co["logo"])}" alt="">' if co.get('logo') else '<span></span>'
     extra = (f"<br>{esc(co['address'])}" if co.get('address') else '') + (f"<br>PAN {esc(co['pan'])}" if co.get('pan') else '')
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(title)}</title><style>{PAGE_CSS}</style></head><body>\n'
+    letter = co.get('letter') or {}
+    top = int(letter.get('topMarginMm') or 0)
+    # A top margin leaves room for pre-printed letterhead, on screen and on paper.
+    css = PAGE_CSS + (f'\nbody{{margin-top:{top}mm}}@media print{{body{{margin:{top}mm auto 8mm}}}}' if top else '')
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(title)}</title><style>{css}</style></head><body>\n'
             f'<div class="head">{logo}<div class="co"><b>{esc(co["name"])}</b>{extra}</div></div>')
+
+
+def page_foot(co: dict) -> str:
+    text = ((co.get('letter') or {}).get('footerText') or '').strip()
+    return (f'<div class="foot">{esc(text)}</div>' if text else '') + '</body></html>'
 
 
 def tax_certificate_html(co: dict, s: dict, issued_on: str) -> str:
@@ -306,22 +327,33 @@ def tax_certificate_html(co: dict, s: dict, issued_on: str) -> str:
                 '<h2>Income by head</h2><table><thead><tr><th>Head</th><th>Taxable</th><th class="n">Amount</th></tr></thead><tbody>\n'
                 + heads + '</tbody></table>\n' + comp + '\n'
                 f"<p class=\"note\">Issued on {esc(issued_on)}. Amounts in NPR. Computer-generated from the locked payroll records of {esc(co['name'])}. Figures depend on the tax rules configured in Empora; confirm them with your accountant.</p>\n"
-                '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div></body></html>')
+                '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div>' + page_foot(co))
 
 
-def salary_certificate_html(co: dict, s: dict, current: dict | None, issued_on: str, purpose: str | None) -> str:
+def salary_certificate_html(co: dict, s: dict, current: dict | None, issued_on: str, purpose: str | None,
+                            fmt: str = 'detail') -> str:
+    """fmt: detail (every head), gross (gross pay only) or gross_net (gross and net pay), as Rigo's formats."""
     e = s['employee']
     today = _today()
     left = bool(e['exitDate'] and e['exitDate'] < today)
+    detail = fmt == 'detail'
+    with_net = fmt in ('detail', 'gross_net')
     cur = ''
     if current:
         cur = (f"<h2>Current monthly salary (as of {esc(current['asOf'])})</h2><table><tbody>\n"
-               + ''.join(f"<tr><td>{esc(ln['name'])}</td><td class=\"n\">{npr(ln['amount'])}</td></tr>" for ln in current['lines']) + '\n'
+               + (''.join(f"<tr><td>{esc(ln['name'])}</td><td class=\"n\">{npr(ln['amount'])}</td></tr>" for ln in current['lines']) if detail else '')
+               + '\n'
                f"<tr class=\"t\"><td>Gross monthly salary</td><td class=\"n\">{npr(current['gross'])}</td></tr>\n"
-               + ''.join(f"<tr><td>Less {esc(ln['name'])}</td><td class=\"n\">{npr(ln['amount'])}</td></tr>" for ln in current['deductions']) + '\n'
-               f"<tr class=\"t\"><td>Net monthly salary (last payslip)</td><td class=\"n\">{npr(current['net'])}</td></tr></tbody></table>\n"
+               + (''.join(f"<tr><td>Less {esc(ln['name'])}</td><td class=\"n\">{npr(ln['amount'])}</td></tr>" for ln in current['deductions'])
+                  if detail else '') + '\n'
+               + (f"<tr class=\"t\"><td>Net monthly salary (last payslip)</td><td class=\"n\">{npr(current['net'])}</td></tr>" if with_net else '')
+               + '</tbody></table>\n'
                f"<p class=\"note\">{esc(amount_in_words_en(current['gross']))} gross per month.</p>")
     t = s['totals']
+    year = (f"<tr><td>Gross remuneration</td><td class=\"n\">{npr(t['gross'])}</td></tr>"
+            + (f"<tr><td>Retirement contributions (employee)</td><td class=\"n\">{npr(t['retirementEmployee'])}</td></tr>\n"
+               f"<tr><td>Tax deducted at source</td><td class=\"n\">{npr(t['tds'])}</td></tr>" if detail else '')
+            + (f"<tr><td>Net pay</td><td class=\"n\">{npr(t['net'])}</td></tr>" if fmt == 'gross_net' else ''))
     return (page_head(co, f"Salary certificate {e['code']}") + '\n'
             f"<h1>Salary certificate</h1><div class=\"sub\">Issued on {esc(issued_on)}{f' · for {esc(purpose)}' if purpose else ''}</div>\n"
             f"<p style=\"margin-top:14px\">This is to certify that <b>{esc(e['name'])}</b> (employee code {esc(e['code'])}) {'was' if left else 'is'} employed with {esc(co['name'])}"
@@ -330,10 +362,9 @@ def salary_certificate_html(co: dict, s: dict, current: dict | None, issued_on: 
             + f" since {esc(bs_label(e['joinDate']))}" + (f" until {esc(bs_label(e['exitDate']))}" if left else '') + '.</p>\n'
             + cur + '\n'
             f"<h2>Fiscal year {fy_label(s['fiscalYearStart'])} so far</h2><table><tbody>\n"
-            f"<tr><td>Gross remuneration</td><td class=\"n\">{npr(t['gross'])}</td></tr><tr><td>Retirement contributions (employee)</td><td class=\"n\">{npr(t['retirementEmployee'])}</td></tr>\n"
-            f"<tr><td>Tax deducted at source</td><td class=\"n\">{npr(t['tds'])}</td></tr></tbody></table>\n"
+            + year + '</tbody></table>\n'
             "<p class=\"note\">Amounts in NPR, from the locked payroll records. This certificate is issued at the employee's request without any liability on the part of the company.</p>\n"
-            '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div></body></html>')
+            '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div>' + page_foot(co))
 
 
 def last_payslip(employee_id: str, published_only: bool = False) -> dict | None:
@@ -535,7 +566,8 @@ def list_holds(user: AuthUser, query: dict) -> dict:
     r = list(HoldFilter(qy, queryset=holds(company_id_of(user))).qs.order_by('-held_at')
              .values('id', 'employee_id', 'run_id', 'amount', 'reason', 'status', 'release_mode', 'release_run_id', 'release_note', 'held_at',
                      'released_at', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), run_type=F('run__run_type'),
-                     run_status=F('run__status'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
+                     run_status=F('run__status'), bs_year=Coalesce(F('run__period__bs_year'), F('defer_bs_year')),
+                     bs_month=Coalesce(F('run__period__bs_month'), F('defer_bs_month')),
                      release_bs_year=F('release_run__period__bs_year'), release_bs_month=F('release_run__period__bs_month'),
                      held_by_name=F('held_by__name'))[:500])
     for h in r:
@@ -592,6 +624,8 @@ def release_hold(user: AuthUser, hold_id: str, body: dict) -> dict:
             raise ConflictError(f"this pay is already {hold['status']}")
         if str(hold['employee_id']) == user.employee_id:
             raise ForbiddenError('someone else must hold or release your own pay')
+        if hold['run_id'] is None:
+            raise ConflictError("this pay is deferred to a month whose run is not calculated yet; cancel the deferral to pay it normally")
         run = get_run(company_id, str(hold['run_id']))
         if not run['locked_at']:
             raise ConflictError('lock the pay run first, or cancel the hold to pay normally in this run')
@@ -610,23 +644,26 @@ def release_hold(user: AuthUser, hold_id: str, body: dict) -> dict:
     return {'ok': True}
 
 
-def cancel_hold(user: AuthUser, hold_id: str) -> dict:
-    """Undo a hold (made by mistake) while its run is not locked: the employee is paid normally in that run."""
+def cancel_hold(user: AuthUser, hold_id: str, body: dict | None = None) -> dict:
+    """Undo a hold (made by mistake) or a deferral while its run is not locked: the employee is paid normally in that
+    run. Rigo's Cancel takes a reason (kept as the release note)."""
     from .runs import get_run
     _require_hr(user)
     hid = parse_uuid(hold_id)
     company_id = company_id_of(user)
+    reason = ((body or {}).get('reason') or '').strip()[:500] if isinstance(body, dict) else ''
     with transaction.atomic():
         h = holds(company_id).select_for_update().filter(pk=hid).values('status', 'run_id').first()
         if not h:
             raise NotFoundError('hold not found')
         if h['status'] != Status.HELD:
             raise ConflictError(f"this pay is already {h['status']}")
-        run = get_run(company_id, str(h['run_id']))
-        if run['locked_at']:
-            raise ConflictError('the run is locked: release the pay instead')
-        holds(company_id).filter(pk=hid).update(status=Status.CANCELLED)
-        audit('cancel_hold', 'payroll_hold', actor_id=user.id, row_id=hid)
+        if h['run_id'] is not None:
+            run = get_run(company_id, str(h['run_id']))
+            if run['locked_at']:
+                raise ConflictError('the run is locked: release the pay instead')
+        holds(company_id).filter(pk=hid).update(status=Status.CANCELLED, **({'release_note': reason} if reason else {}))
+        audit('cancel_hold', 'payroll_hold', actor_id=user.id, row_id=hid, after={'reason': reason} if reason else None)
     return {'ok': True}
 
 
@@ -649,17 +686,35 @@ def certificate(user: AuthUser, employee: str, query: dict) -> str:
     if not found:
         raise NotFoundError('employee not found')
     s = found[0]
-    co = company_profile(company_id)
+    letter = letter_settings(company_id)
+    co = {**company_profile(company_id), 'letter': letter}
     issued_on = bs_label(_today())
+    fmt = qy.get('format') or letter['defaultFormat']
     if not own:
-        audit('certificate', 'employee', actor_id=user.id, row_id=employee_id, after={'kind': qy['kind'], 'fiscalYearStart': fy})
+        audit('certificate', 'employee', actor_id=user.id, row_id=employee_id,
+              after={'kind': qy['kind'], 'fiscalYearStart': fy, **({'format': fmt} if qy['kind'] == 'salary' else {})})
     if qy['kind'] == 'tax':
         return tax_certificate_html(co, s, issued_on)
     last = last_payslip(employee_id, published_only)
     current = ({'lines': [{'name': ln['name'], 'amount': ln['amount']} for ln in last['lines'] if ln['type'] == 'earning'], 'gross': last['gross'],
                 'deductions': [{'name': ln['name'], 'amount': ln['amount']} for ln in last['lines'] if ln['type'] == 'deduction'],
                 'net': last['net'], 'asOf': last['label']} if last else None)
-    return salary_certificate_html(co, s, current, issued_on, qy.get('purpose'))
+    return salary_certificate_html(co, s, current, issued_on, qy.get('purpose'), fmt)
+
+
+def get_letter_settings(user: AuthUser) -> dict:
+    """GET /payroll/letter-settings: Rigo's Letter Configuration (top margin, footer text) and the default certificate format."""
+    return {**letter_settings(company_id_of(user)), 'formats': [{'value': k, 'label': v} for k, v in CERTIFICATE_FORMATS.items()]}
+
+
+def put_letter_settings(user: AuthUser, body: dict) -> dict:
+    company_id = company_id_of(user)
+    b = plain(validate(LetterSettingsIn, body))
+    before = letter_settings(company_id)
+    value = {'topMarginMm': b['topMarginMm'], 'footerText': (b.get('footerText') or '').strip(), 'defaultFormat': b['defaultFormat']}
+    put_setting(company_id, LETTER_KEY, value, updated_by=user.id)
+    audit('update', 'company_setting', actor_id=user.id, row_id=company_id, before={LETTER_KEY: before}, after={LETTER_KEY: value})
+    return get_letter_settings(user)
 
 
 ANNUAL_COLUMNS = [

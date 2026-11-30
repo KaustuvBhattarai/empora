@@ -141,3 +141,36 @@ class LeaveType(models.Model):
 
     def __str__(self):
         return str(self.name_en)
+
+
+class LeaveAdjustmentRequest(models.Model):
+    """A leave balance HR entered on the employee record, waiting for another HR user (CH-23, migration 0140)."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    leave_type = models.ForeignKey(LeaveType, models.DO_NOTHING, related_name='+')
+    delta_days = models.DecimalField(max_digits=9, decimal_places=3)
+    kind = models.TextField()
+    effective_date = models.DateField()
+    note = models.TextField()
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    ledger = models.ForeignKey(LeaveLedger, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by')
+    created_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'leave_adjustment_request'

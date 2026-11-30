@@ -115,14 +115,15 @@ def test_issue_upload_and_whos_out_shapes(demo, login_as):
     row = next(x for x in iss['rows'] if x['employeeId'] == demo['sita'])
     assert set(row) == {'employeeId', 'empCode', 'name', 'missing', 'absent', 'pending'} and '2026-10-05' in row['absent']
     pend = row['pending'][0]
-    assert set(pend) == {'instanceId', 'type', 'requestId', 'from', 'to', 'label', 'createdAt', 'ageDays', 'waitingOn'}
+    assert set(pend) == {'instanceId', 'type', 'requestId', 'from', 'to', 'label', 'createdAt', 'ageDays', 'step', 'steps', 'waitingOn'}
     assert (pend['type'], pend['requestId'], pend['from'], pend['to']) == ('leave', lv.body['id'], '2026-10-07', '2026-10-07')
     assert isinstance(pend['ageDays'], int) and INSTANT.match(pend['createdAt']) and pend['label']
     assert {'userId': ram_login.user_id, 'name': ram_login.email} in pend['waitingOn']
 
     s = hr.get('/attendance-tools/issues/summary', {'bsYear': 2083, 'bsMonth': 6}).body
     assert set(s) == {'bsYear', 'bsMonth', 'from', 'to', 'employees', 'missing', 'absent', 'pendingLeave', 'pendingTime',
-                      'oldestPendingDays'}
+                      'oldestPendingDays', 'remind'}
+    assert set(s['remind']) == {'absent', 'leave', 'time'}
     assert s['pendingLeave'] == 1 and re.match(r'^\d{4}-\d{2}-\d{2}$', s['from'])
 
     n = hr.post('/attendance-tools/issues/nudge', {'target': 'employee', 'employeeId': demo['sita'], 'from': '2026-10-01',

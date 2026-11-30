@@ -88,7 +88,7 @@ export const leave = {
   requestsCsv: (q, filename) => download(`/leave/requests${qs({ ...q, page: undefined, format: 'csv' })}`, filename),
   cancel: (id, reason) => post(`/leave/requests/${id}/cancel`, { reason }),
   adjust: (b) => post('/leave/adjust', b),
-  ledger: (employeeId) => get('/leave/ledger', { employeeId }),
+  ledger: (employeeId, leaveTypeId) => get('/leave/ledger', leaveTypeId ? { employeeId, leaveTypeId } : { employeeId }),
   teamCalendar: (from, to) => get('/leave/team-calendar', { from, to }),
   // The certificate file of a request (opens in a new tab; the server checks who may read it).
   attachmentUrl: (requestId) => `/api/v1/leave/requests/${requestId}/attachment`,

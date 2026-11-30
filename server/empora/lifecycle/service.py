@@ -518,7 +518,8 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
             .annotate(s=Sum('amount')).values('s'))
     money = DecimalField(max_digits=14, decimal_places=2)
     loans = (Loan.objects.filter(employee_id=employee_id, status=Loan.Status.ACTIVE)
-             .annotate(left=F('principal') - Coalesce(Subquery(paid, output_field=money), Value(Decimal(0)), output_field=money))
+             .annotate(left=F('principal') - F('opening_repaid')
+                       - Coalesce(Subquery(paid, output_field=money), Value(Decimal(0)), output_field=money))
              .aggregate(n=Count('id'), outstanding=Sum('left')))
     leave = (LeaveLedger.objects.filter(employee_id=employee_id, leave_type__encashable=True).aggregate(days=Sum('delta_days'))['days']
              or 0)
@@ -533,9 +534,13 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
                      if period else 'Create the payroll period that contains the last working day, then a final settlement run for this employee.')
     elif not run['locked_at']:
         steps.append('Finish and lock the final settlement run.')
+    from empora.payroll.loans import outstanding
+    by_scheme = outstanding(employee_id)
     if loans['n']:
         n = loans['n']
-        steps.append(f"Recover {n} active {'loan or advance' if n == 1 else 'loans or advances'} in the settlement.")
+        heads = '; '.join(f"{x['name']} Rs {x['outstanding']}" for x in by_scheme)
+        steps.append(f"Recover {n} active {'loan or advance' if n == 1 else 'loans or advances'} in the settlement"
+                     + (f' ({heads}).' if heads else '.'))
     days = float(leave)
     if days > 0:
         steps.append(f'Encashable leave of {days:.1f} days is paid out in the settlement.')
@@ -543,6 +548,7 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
         'period': {'id': str(period['id']), 'bsYear': period['bs_year'], 'bsMonth': period['bs_month']} if period else None,
         'run': {'id': str(run['id']), 'status': run['status'], 'locked': bool(run['locked_at'])} if run else None,
         'activeLoans': loans['n'], 'loanOutstanding': str(loans['outstanding']) if loans['outstanding'] is not None else '0',
+        'loansByScheme': by_scheme,
         'encashableLeaveDays': int(days) if days.is_integer() else days,
         'steps': steps,
         'duesDeadline': due,

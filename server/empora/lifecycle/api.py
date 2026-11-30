@@ -269,12 +269,19 @@ def case_detail(user: AuthUser, id_: str) -> dict:
              .order_by('sort', 'due_date').values(*TASK_COLS, 'assignee_name', 'done_by_name', 'comments'))
     out = []
     allowed: dict[tuple, bool] = {}   # the tasks share the case's employee: one check per kind of owner, not per task
+    held = None
     for t in tasks:
         t = task_row(t)
         key = (t['assignee_type'], t['assignee_user_id'])
         if key not in allowed:
             allowed[key] = can_complete_task(user, t)
         t['can_complete'] = allowed[key]
+        # An exit's "remove system access" task lists what the person holds (the system access register, EV-28).
+        if c['kind'] == LifecycleCase.Kind.OFFBOARDING and 'system access' in (t['title'] or '').lower():
+            if held is None:
+                from .access import held_systems
+                held = held_systems(c['company_id'], c['employee_id'])
+            t['systems'] = held
         out.append(t)
     return {'case': c, 'employee': emp, 'tasks': out}
 
@@ -967,15 +974,31 @@ def _asset(r):
     return _s(r, 'id', 'type_id', 'assignment_id', 'employee_id')
 
 
-def assets(user: AuthUser, query: dict | None = None) -> list[dict]:
+REGISTER_FIELDS = (*ASSET_FIELDS, 'branch_name', 'department_name', 'job_level')
+
+
+def _register(user: AuthUser, query: dict | None):
+    from .assets import holder_filter, with_holder
     _require(user, 'hr', 'manager')
     q = plain(validate(AssetQuery, query or {}))
     if q.get('employeeId'):
         assert_manages(user, q['employeeId'])
     elif not _is_hr(user):
         raise ForbiddenError('choose one of your team members')
-    qs = AssetFilter(q, queryset=asset_rows(company_id_of(user))).qs.order_by('tag').values(*ASSET_FIELDS)
-    return [_asset(r) for r in qs[:1000]]
+    cid = company_id_of(user)
+    qs = holder_filter(with_holder(AssetFilter(q, queryset=asset_rows(cid)).qs, cid), cid, q)
+    return qs.order_by('tag').values(*REGISTER_FIELDS)
+
+
+def assets(user: AuthUser, query: dict | None = None) -> list[dict]:
+    """The register, with the holder's branch, department and level (EV-24 filters: branchId, orgUnitId, jobLevel)."""
+    return [_asset(r) for r in _register(user, query)[:1000]]
+
+
+def assets_csv(user: AuthUser, query: dict | None = None):
+    """GET /lifecycle/assets.csv: the register as filtered, every row (Rigo's Download)."""
+    from .assets import register_csv
+    return register_csv(list(_register(user, query)))
 
 
 def my_assets(user: AuthUser) -> list[dict]:
@@ -989,7 +1012,8 @@ def asset_history(user: AuthUser, id_: str) -> list[dict]:
     _require(user, 'hr')
     return [_s(r, 'id', 'employee_id') for r in AssetAssignment.objects.for_company(company_id_of(user)).filter(asset_id=parse_uuid(str(id_)))
             .annotate(name_en=F('employee__name_en'), emp_code=F('employee__emp_code')).order_by('-assigned_on')
-            .values('id', 'employee_id', 'name_en', 'emp_code', 'assigned_on', 'returned_on', 'condition_out', 'condition_in', 'notes')]
+            .values('id', 'employee_id', 'name_en', 'emp_code', 'assigned_on', 'returned_on', 'condition_out', 'condition_in',
+                    'return_treatment', 'notes')]
 
 
 def _check_type(company_id: str, type_id) -> None:
@@ -1081,15 +1105,20 @@ def return_asset(user: AuthUser, id_: str, body: dict) -> None:
         on = date.fromisoformat(b['returnedOn']) if b.get('returnedOn') else npt_today()
         if on < g['assigned_on']:
             raise BadRequestError('the return date cannot be before it was handed over')
-        returned = {'returned_on': on, 'condition_in': b['condition'], 'returned_by_id': user.id}
+        treatment = b['treatment']
+        returned = {'returned_on': on, 'condition_in': b['condition'], 'returned_by_id': user.id, 'return_treatment': treatment}
         if b.get('notes') is not None:
             returned['notes'] = b['notes']                      # coalesce(new note, old note)
         AssetAssignment.objects.filter(pk=g['id']).update(**returned)
-        # A lost asset leaves service; anything else is available again.
-        Asset.objects.filter(pk=id_).update(status=Asset.Status.RETIRED if b['condition'] == Asset.Condition.LOST else Asset.Status.AVAILABLE,
-                                            condition=b['condition'])
+        # Personal use: the person keeps it (given away). Disposed, or back lost: it leaves service. Else available again.
+        T = AssetAssignment.Treatment
+        status = (Asset.Status.GIVEN_AWAY if treatment == T.PERSONAL_USE
+                  else Asset.Status.RETIRED if treatment == T.DISPOSED or b['condition'] == Asset.Condition.LOST
+                  else Asset.Status.AVAILABLE)
+        Asset.objects.filter(pk=id_).update(status=status, condition=b['condition'])
         audit('return', 'asset', actor_id=user.id, row_id=id_,
-              after={'employeeId': str(g['employee_id']), 'condition': b['condition'], 'returnedOn': on.isoformat()})
+              after={'employeeId': str(g['employee_id']), 'condition': b['condition'], 'returnedOn': on.isoformat(),
+                     'treatment': treatment})
 
 
 # ------------------------------------------------------------ approval inbox summaries

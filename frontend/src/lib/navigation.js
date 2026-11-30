@@ -45,6 +45,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
   { path: '/me/team', rule: TEAM, exact: true },
+  { path: '/me/payslips/advance', rule: EMPLOYEE, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -309,6 +310,12 @@ export const SECTIONS = [
             label: 'Tax savings',
             description: 'Your income tax for the year, and declarations that lower it.',
             keywords: ['tax', 'cit', 'insurance', 'declaration', 'tds'],
+          },
+          {
+            path: '/me/payslips/advance',
+            label: 'Salary advance',
+            description: 'Request an advance on your salary, repaid from your pay.',
+            keywords: ['advance', 'salary advance', 'loan', 'request an advance'],
           },
         ],
       },
@@ -837,9 +844,15 @@ export const SECTIONS = [
         icon: 'payroll',
         pages: [
           {
+            path: '/payroll/overview',
+            label: 'Overview',
+            title: 'Payroll overview',
+            description: 'This period at a glance: the run, add-on pay, attendance, changes, alerts and waiting requests.',
+            keywords: ['dashboard', 'payroll dashboard', 'current period', 'alerts', 'pending requests'],
+          },
+          {
             path: '/payroll',
             label: 'Pay runs',
-            title: 'Payroll',
             description: 'Calculate, check, approve and lock each month’s pay.',
             keywords: ['pay run', 'salary', 'run payroll', 'payslips', 'lock'],
           },
@@ -856,6 +869,12 @@ export const SECTIONS = [
             keywords: ['salary', 'ctc', 'assignment', 'increment', 'revision'],
           },
           {
+            path: '/payroll/pay-changes',
+            label: 'Pay changes',
+            description: 'Every change of pay by head, waiting, approved or rejected, with its posting month and arrears.',
+            keywords: ['pay change', 'increment', 'revision', 'arrears', 'mass increment', 'cancellation'],
+          },
+          {
             path: '/payroll/declarations',
             label: 'Tax declarations',
             description: 'Investment and insurance declarations that lower income tax.',
@@ -864,14 +883,14 @@ export const SECTIONS = [
           {
             path: '/payroll/loans',
             label: 'Loans & advances',
-            description: 'Salary advances and loans, and their repayment.',
-            keywords: ['loan', 'advance', 'emi', 'recovery'],
+            description: 'Salary advances and loans, their repayment schedules, and the balances brought over from Rigo.',
+            keywords: ['loan', 'advance', 'emi', 'recovery', 'loan deduction', 'advance deduction', 'vehicle scheme'],
           },
           {
             path: '/payroll/held-pay',
-            label: 'Held pay',
-            description: 'Pay held back from a pay run, and its release.',
-            keywords: ['hold', 'release', 'withheld'],
+            label: 'Held and stopped pay',
+            description: 'Pay stopped for a leave of absence or a suspension until it resumes, and pay held back from a pay run.',
+            keywords: ['hold', 'release', 'withheld', 'stop pay', 'stop payment', 'resume payment', 'suspension'],
           },
           {
             path: '/payroll/no-shift',
@@ -896,6 +915,12 @@ export const SECTIONS = [
             label: 'Payroll reports',
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
             keywords: ['ssf', 'tds', 'salary sheet', 'bank file', 'statutory'],
+          },
+          {
+            path: '/payroll/reports/journal',
+            label: 'Salary journal',
+            description: 'The accounting voucher of a month’s locked pay: each pay head on its account, debits and credits.',
+            keywords: ['journal', 'voucher', 'accounting', 'ledger', 'gl', 'debit', 'credit'],
           },
         ],
       },
@@ -927,6 +952,18 @@ export const SECTIONS = [
             label: 'Tax & SSF rules',
             description: 'Income tax slabs, SSF and other statutory rates, by effective date.',
             keywords: ['tax slab', 'ssf', 'statutory rules', 'rates'],
+          },
+          {
+            path: '/payroll/accounting',
+            label: 'Voucher setting',
+            description: 'Accounts of the salary voucher, the account of each pay head, and employee ledger codes.',
+            keywords: ['voucher', 'account', 'ledger code', 'gl mapping', 'accounting', 'journal'],
+          },
+          {
+            path: '/payroll/options',
+            label: 'Payroll options',
+            description: 'The salary advance rule, and pay heads to stop when an employee changes branch.',
+            keywords: ['salary advance rule', 'advance', 'reset income', 'branch transfer', 'options'],
           },
         ],
       },
@@ -1172,6 +1209,12 @@ export const SECTIONS = [
             label: 'Setup checklist',
             description: 'What is left to set up before going live.',
             keywords: ['setup', 'getting started', 'go live'],
+          },
+          {
+            path: '/settings/system-access',
+            label: 'System access',
+            description: 'Company systems, their owners and roles, who holds which, and every access change.',
+            keywords: ['systems', 'access', 'system owner', 'access request', 'access log', 'offboarding'],
           },
           {
             path: '/settings/privacy',

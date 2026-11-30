@@ -18,7 +18,8 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, report_scope, services, tax_savings
+from . import backdated, compliance, deferrals, report_scope, services, tax_savings
+from . import loans as loan_service
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -191,7 +192,7 @@ def declaration_verify(request, employee_id):
 
 
 @extend_schema(methods=['GET'], parameters=[s.EmployeeQueryIn], responses=dict)
-@extend_schema(methods=['POST'], request=s.LoanIn, responses={201: dict})
+@extend_schema(methods=['POST'], request=loan_service.LoanPlanIn, responses={201: dict})
 @api_view(['GET', 'POST'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -202,7 +203,7 @@ def loans(request):
     return Response(services.list_loans(request.user, _query(request)))
 
 
-@extend_schema(request=s.LoanPatchIn, responses=dict)
+@extend_schema(request=loan_service.LoanPatchIn, responses=dict)
 @api_view(['PATCH'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -593,11 +594,16 @@ def optimum_apply(request):
     return Response(compliance.apply_cit(request.user, _body(request)))
 
 
-@extend_schema(parameters=[s.HoldsQueryIn], responses=dict)
-@api_view(['GET'])
+@extend_schema(methods=['GET'], parameters=[s.HoldsQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=deferrals.DeferIn, responses={201: dict})
+@api_view(['GET', 'POST'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
+@parser_classes(JSON)
 def holds(request):
+    """Held pay; POST defers a month's pay (Rigo's Defer Payment, PP-23)."""
+    if request.method == 'POST':
+        return Response(deferrals.defer_pay(request.user, _body(request)), status=201)
     return Response(compliance.list_holds(request.user, _query(request)))
 
 
@@ -610,12 +616,13 @@ def hold_release(request, id):
     return Response(compliance.release_hold(request.user, id, _body(request)))
 
 
-@extend_schema(request=None, responses=dict)
+@extend_schema(request=dict, responses=dict)
 @api_view(['POST'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
+@parser_classes(JSON)
 def hold_cancel(request, id):
-    return Response(compliance.cancel_hold(request.user, id))
+    return Response(compliance.cancel_hold(request.user, id, _body(request)))
 
 
 @extend_schema(parameters=[s.CertificateQueryIn], responses={200: str})
@@ -624,6 +631,17 @@ def hold_cancel(request, id):
 @permission_classes(SIGNED_IN)
 def certificate(request, employee):
     return html_response(compliance.certificate(request.user, employee, _query(request)))
+
+
+@extend_schema(request=s.LetterSettingsIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def letter_settings(request):
+    """Letter settings of the salary and tax certificates (PS-15)."""
+    if request.method == 'PUT':
+        return Response(compliance.put_letter_settings(request.user, request.data))
+    return Response(compliance.get_letter_settings(request.user))
 
 
 @extend_schema(parameters=[s.AnnualQueryIn], responses=dict)

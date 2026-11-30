@@ -31,9 +31,15 @@ export const documents = {
   requests: (q) => get('/documents/letter-requests', q),
   cancelRequest: (id) => post(`/documents/letter-requests/${id}/cancel`),
 
-  policies: (archived = false) => get('/documents/policies', archived ? { archived: 1 } : {}),
+  // Organization resources: `filters` are stage, categoryId, accessGroupId and onboarding ('1').
+  policies: (archived = false, filters = {}) => get('/documents/policies', { ...(archived ? { archived: 1 } : {}), ...filters }),
+  policy: (id) => get(`/documents/policies/${id}`),
   publishPolicy: (b) => post('/documents/policies', b),
   updatePolicy: (id, b) => patch(`/documents/policies/${id}`, b),
+  resourceLists: () => get('/documents/resources/lists'),
+  addResourceItem: (kind, b) => post(`/documents/resources/${kind}`, b),
+  updateResourceItem: (kind, id, b) => patch(`/documents/resources/${kind}/${id}`, b),
+  deleteResourceItem: (kind, id) => del(`/documents/resources/${kind}/${id}`),
   policyUrl: (id) => `/api/v1/documents/policies/${id}/file`,
   acknowledge: (id) => post(`/documents/policies/${id}/acknowledge`),
   policyAcks: (id) => get(`/documents/policies/${id}/acks`),

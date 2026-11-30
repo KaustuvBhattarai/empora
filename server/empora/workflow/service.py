@@ -387,18 +387,21 @@ def _now_ms() -> datetime:
 
 
 def start_workflow(*, company_id: str, object_type: str, object_id: str, employee_id: str | None, title: str, body: str,
-                   amount=None) -> dict:
+                   amount=None, steps: list[dict] | None = None) -> dict:
     """
     Open the approval for a request (call inside the request's transaction). The chain is fixed now (the most
     specific flow, then amount thresholds); who fills each step is worked out when someone looks, so manager changes
     and delegations apply to requests already waiting. The first approvers get `title`/`body` as a push notification
-    (template '<object_type>.pending'). `amount` (NPR) is for money requests.
+    (template '<object_type>.pending'). `amount` (NPR) is for money requests. `steps` names the chain instead of a
+    flow, for a request whose approver is set on the object itself (a system's owner, EV-28).
     """
-    flow = choose_flow(str(company_id), object_type, employee_id and str(employee_id))
-    steps = steps_for_amount(flow.steps, amount)
+    flow_id = None
+    if steps is None:
+        flow = choose_flow(str(company_id), object_type, employee_id and str(employee_id))
+        steps, flow_id = steps_for_amount(flow.steps, amount), flow.flow_id
     created = WorkflowInstance.objects.create(
         company_id=company_id, object_type=object_type, object_id=object_id, employee_id=employee_id, steps=steps,
-        amount=None if amount is None else Decimal(str(amount)), flow_id=flow.flow_id)
+        amount=None if amount is None else Decimal(str(amount)), flow_id=flow_id)
     inst = get_instance(created.pk)
     _notify_step_approvers(inst, title, body)
     return get_instance(inst['id'])

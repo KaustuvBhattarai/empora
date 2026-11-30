@@ -615,7 +615,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Facilities to Employees",
-                "plan": "EV-25",
+                "to": "/employees/onboarding?tab=facilities",
                 "desc": "Facilities such as housing or vehicles given to employees, with dates.",
                 "keywords": [
                   "facilities"
@@ -705,7 +705,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Systems and Access",
-                "plan": "EV-28",
+                "to": "/settings/system-access",
                 "desc": "Company systems, their roles and which employees have access.",
                 "keywords": [
                   "system access"
@@ -1325,8 +1325,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Dashboard",
-                "to": "/payroll",
-                "desc": "Pay runs by period and their state.",
+                "to": "/payroll/overview",
+                "desc": "This period at a glance: the run, add-on pay, attendance, changes, alerts and waiting requests.",
                 "keywords": [
                   "payroll dashboard"
                 ]
@@ -1379,8 +1379,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Changes",
-                "to": "/payroll/assignments",
-                "desc": "Salary changes for each employee with their history.",
+                "to": "/payroll/pay-changes",
+                "desc": "Every change of pay by state, with its posting and arrears months.",
                 "keywords": [
                   "increment",
                   "salary revision"
@@ -1413,7 +1413,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Loan Deduction",
-                "to": "/payroll/loans",
+                "to": "/payroll/loans?kind=loan",
                 "desc": "Loan instalments deducted from pay.",
                 "keywords": [
                   "loan instalment"
@@ -1421,7 +1421,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Advance Deduction",
-                "to": "/payroll/loans",
+                "to": "/payroll/loans?kind=general_advance",
                 "desc": "Salary advances recovered from pay.",
                 "keywords": [
                   "advance recovery"
@@ -1736,7 +1736,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Journal",
-                "plan": "PR-5",
+                "to": "/payroll/reports/journal",
                 "desc": "The accounting voucher for the month's salaries.",
                 "keywords": [
                   "journal",
@@ -2029,7 +2029,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Advance Rule",
-                "plan": "PS-19",
+                "to": "/payroll/options",
                 "desc": "How much advance employees may take and over how many months it is repaid.",
                 "keywords": [
                   "advance rule"
@@ -2053,7 +2053,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Voucher Setting",
-                "plan": "PS-11",
+                "to": "/payroll/accounting",
                 "desc": "Account codes that map each pay head to the accounting voucher.",
                 "keywords": [
                   "voucher",
@@ -2070,7 +2070,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Reset Income Rule",
-                "plan": "PS-26",
+                "to": "/payroll/options",
                 "desc": "Incomes that reset when an employee is transferred.",
                 "keywords": [
                   "reset income"

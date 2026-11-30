@@ -11,10 +11,11 @@ import {
   IconPigMoney,
   IconReceiptTax,
   IconSearch,
+  IconSettings,
   IconTransfer,
   IconBeach,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { payroll as payApi } from '../../../api';
 import { compliance } from '../../../api/compliance';
@@ -38,6 +39,7 @@ import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { PayrollReportFilters } from './PayrollReportFilters';
+import { CERTIFICATE_FORMATS, LetterSettingsSheet } from './LetterSettings';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
@@ -329,10 +331,25 @@ function Certificates({ ctx }) {
   const year = fy ?? years[0];
   const [emp, setEmp] = useState(null);
   const [purpose, setPurpose] = useState('');
-  const open = (kind) => emp && window.open(compliance.certificateUrl(emp, kind, year, purpose.trim() || undefined), '_blank', 'noopener');
+  const [format, setFormat] = useState(null);
+  const [letter, setLetter] = useState(false);
+  // Start from the company's default format (Letter settings), as employees get it.
+  useEffect(() => {
+    compliance
+      .letterSettings()
+      .then((r) => setFormat((f) => f ?? r.defaultFormat))
+      .catch(() => setFormat((f) => f ?? 'detail'));
+  }, []);
+  const open = (kind) =>
+    emp &&
+    window.open(
+      compliance.certificateUrl(emp, kind, year, purpose.trim() || undefined, kind === 'salary' ? (format ?? undefined) : undefined),
+      '_blank',
+      'noopener',
+    );
   return (
     <Paper withBorder p="lg">
-      <SimpleGrid cols={{ base: 1, sm: 3 }}>
+      <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
         <EmployeePicker value={emp} onChange={setEmp} status="all" />
         <Select
           label="Financial year"
@@ -348,6 +365,13 @@ function Certificates({ ctx }) {
           placeholder="e.g. Bank loan"
           maxLength={120}
         />
+        <Select
+          label="Format (salary certificate)"
+          data={CERTIFICATE_FORMATS}
+          value={format}
+          onChange={(v) => v && setFormat(v)}
+          allowDeselect={false}
+        />
       </SimpleGrid>
       <Group mt="md" gap="xs">
         <Button leftSection={<IconFileCertificate {...ICON} />} disabled={!emp} onClick={() => open('tax')}>
@@ -356,11 +380,15 @@ function Certificates({ ctx }) {
         <Button variant="default" leftSection={<IconFileCertificate {...ICON} />} disabled={!emp} onClick={() => open('salary')}>
           Salary certificate
         </Button>
+        <Button variant="subtle" leftSection={<IconSettings {...ICON} />} onClick={() => setLetter(true)} ml="auto">
+          Letter settings
+        </Button>
       </Group>
       <Text size="xs" c="dimmed" mt="sm">
         Opens a printable page. Employees can open their own certificates from Payslips. Every certificate HR opens is recorded in the audit
         log.
       </Text>
+      <LetterSettingsSheet opened={letter} onClose={() => setLetter(false)} onSaved={(r) => setFormat(r.defaultFormat)} />
     </Paper>
   );
 }

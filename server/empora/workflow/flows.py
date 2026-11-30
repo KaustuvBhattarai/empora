@@ -142,6 +142,14 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     # A bill or wage sheet paid outside payroll (empora/contractors). Whoever prepared it never decides it; HR decides
     # by default (DEFAULT_STEPS), and a company may make it the payroll administrators' instead.
     RequestType('contractor_payment', 'Contractor payment', subject='requester', money=True),
+    # Rigo's Stop Payment (empora/payroll/pay_stops.py, PP-5): HR's alone, HR by default.
+    RequestType('pay_stop', 'Stop payment'),
+    # Pay changes for many employees under one approval (empora/payroll/pay_batches.py, PS-9 and PP-14): HR by default.
+    RequestType('pay_change_batch', 'Mass increment', subject='requester'),
+    # An employee's salary advance (empora/payroll/advances.py, PS-19). No flow is seeded: HR by default.
+    RequestType('advance_request', 'Salary advance', money=True),
+    # A leave balance HR entered on the record, with four-eyes on (empora/leave/adjustments.py, CH-23): HR by default.
+    RequestType('leave_adjustment', 'Leave balance entry'),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

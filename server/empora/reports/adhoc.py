@@ -25,7 +25,8 @@ from empora.company_settings.fields import JsonBool, JsonString, StrictSerialize
 from empora.core.errors import BadRequestError
 from empora.core.validation import validate
 from empora.db.models import (
-    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger,
+    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFacility, EmployeeFamily,
+    EmployeeVehicle, LeaveLedger,
 )
 
 from .csv import Column
@@ -247,6 +248,34 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'balance': C('Balance (days)', _balance, 'number'),
             'used': C('Used (days)', _used, 'number'),
             'paid': C('Paid leave', field('company__leave_types__paid'), 'bool'),
+        },
+    ),
+    # Rigo's Profile › Assets (CH-14): facilities and personal vehicles (the report builder is HR only).
+    'facilities': Dataset(
+        label='Facilities', description='One row per facility given to an employee, current and ended.',
+        rows=lambda cid: EmployeeFacility.objects.for_company(cid), employee='employee__',
+        default_columns=('emp_code', 'name', 'facility', 'start_date', 'end_date'),
+        columns={
+            **WHO,
+            'facility': C('Facility', field('name'), 'text'),
+            'description': C('Description', field('description'), 'text'),
+            'start_date': C('Start date', field('start_date'), 'date'),
+            'end_date': C('End date', field('end_date'), 'date'),
+            'current': C('Current', lambda c: ExpressionWrapper(Q(end_date__isnull=True) | Q(end_date__gte=c.today),
+                                                                output_field=BooleanField()), 'bool'),
+            'note': C('Internal note', field('note'), 'text'),
+        },
+    ),
+    'vehicles': Dataset(
+        label='Personal vehicles', description='One row per personal vehicle of an employee.',
+        rows=lambda cid: EmployeeVehicle.objects.for_company(cid), employee='employee__',
+        default_columns=('emp_code', 'name', 'vehicle_type', 'brand', 'model', 'number'),
+        columns={
+            **WHO,
+            'vehicle_type': C('Vehicle type', lambda c: Func(F('vehicle_type'), function='initcap', output_field=TextField()), 'text'),
+            'brand': C('Brand', field('brand'), 'text'),
+            'model': C('Model', field('model'), 'text'),
+            'number': C('Vehicle number', field('number'), 'text'),
         },
     ),
 }

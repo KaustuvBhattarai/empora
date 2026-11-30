@@ -156,7 +156,7 @@ def test_adjust_and_ledger_shapes(world):
     assert led.status_code == 200
     line = next(x for x in led.json()['ledger'] if x['id'] == adj.json()['id'])
     assert set(line) == {'id', 'leave_type_id', 'code', 'posted_at', 'effective_date', 'delta_days', 'reason', 'ref_type',
-                         'ref_id', 'expires_on', 'note'}
+                         'ref_id', 'expires_on', 'note', 'posted_by_name'}
     assert line['delta_days'] == '2.500' and line['code'] == 'HOME' and line['reason'] == 'allocation'
     assert line['ref_type'] == 'hr_adjustment' and line['note'] == 'opening balance' and ISO.match(line['effective_date'])
     assert world.sita.get(f'{L}/ledger').json()['ledger'][0]['id'] == adj.json()['id']

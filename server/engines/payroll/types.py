@@ -170,6 +170,9 @@ class LoanInput(TypedDict):
     emi: str
     remaining: str
     kind: NotRequired[Literal['loan', 'advance']]
+    # The deduction component (the loan or advance scheme's head) the instalment is recovered on; LOAN when absent.
+    # A component of that code must be in the input's components for the instalment to be taken.
+    code: NotRequired[str]
 
 
 class RecurringOverride(TypedDict):

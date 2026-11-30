@@ -112,6 +112,33 @@ FULL: frozenset[str] = frozenset({
     'remote_category', 'remote_assignment',
     # Access authority (CH-15): a proxy that has not started yet is deleted when removed; a running one is ended.
     'employee_proxy',
+    # Loan and advance schemes and month-wise repayment plans (PS-10); the payroll voucher setting: accounts, the
+    # head-to-account mapping and employee ledger codes (PS-11).
+    'loan_scheme', 'loan_schedule', 'gl_account', 'gl_mapping', 'employee_ledger_code',
+}) | frozenset({
+    # Pay on the employee record (PS-8): event reasons of a pay change and heads given to one person alone (a head
+    # assigned by mistake and never paid is deleted, as in Rigo).
+    'pay_change_reason', 'salary_assignment_line',
+}) | frozenset({
+    # Standing stops of pay (PP-5): resumed and cancelled stops are kept; nothing is deleted.
+    'pay_stop',
+}) | frozenset({
+    # Mass increments and heads given to similar employees in batches (PP-14, PS-9); arrears a regular run paid,
+    # written again each time the run is calculated (PP-21); the salary advance rule and employees' advance requests
+    # (PS-19); income reset on a branch transfer (PS-26).
+    'pay_change_batch', 'pay_change_batch_row', 'arrears_paid', 'salary_advance_rule', 'advance_request', 'pay_reset_rule',
+}) | frozenset({
+    # Manual leave balance entries waiting for a second HR (CH-23); facilities and personal vehicles on the record
+    # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
+    'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
+}) | frozenset({
+    # Organization resources (EV-27): categories, access groups and acknowledgement templates, removable once no
+    # resource uses them.
+    'resource_category', 'resource_access_group', 'resource_ack_template',
+}) | frozenset({
+    # System access register (EV-28): systems, roles and access groups HR keeps; access changes are decided by a
+    # status change and kept as the change log.
+    'access_system', 'access_system_role', 'access_group', 'employee_access',
 })
 
 

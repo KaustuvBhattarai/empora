@@ -15,9 +15,11 @@ from rest_framework.views import APIView
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
 from . import api as lc
+from . import facilities as fac
 from .serializers import (AddTaskIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn, CancelExitIn, CommentIn,
-                          CompleteExitIn, ConfirmIn, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn, RecordExitIn, ResignIn,
-                          ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn, UpdateTaskIn)
+                          CompleteExitIn, ConfirmIn, FacilityIn, FacilityQuery, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn,
+                          RecordExitIn, RegisterFacilityIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn,
+                          UpdateTaskIn, VehicleIn)
 
 OK = {'ok': True}
 
@@ -248,12 +250,35 @@ class AssetTypesView(LifecycleView):
 class AssetsView(LifecycleView):
     @extend_schema(operation_id='lifecycle_assets', parameters=[AssetQuery], responses=dict)
     def get(self, request):
+        from .assets import levels
         query = {k: v for k, v in request.query_params.dict().items() if v != ''}
-        return Response({'assets': lc.assets(request.user, query)})
+        return Response({'assets': lc.assets(request.user, query), 'levels': levels(lc.company_id_of(request.user))})
 
     @extend_schema(operation_id='lifecycle_asset_create', request=AssetIn, responses={201: dict})
     def post(self, request):
         return _created({'id': lc.create_asset(request.user, request.data)})
+
+
+class AssetsCsvView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_assets_csv', parameters=[AssetQuery], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return lc.assets_csv(request.user, {k: v for k, v in request.query_params.dict().items() if v != ''})
+
+
+class AssetImportView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_assets_import', request=dict,
+                   parameters=[OpenApiParameter('dryRun', str, required=False), OpenApiParameter('dates', str, required=False)],
+                   responses=dict)
+    def post(self, request):
+        """CSV as text/csv or {"csv": "..."}; ?dryRun=true only checks; ?dates=bs reads BS dates (default AD)."""
+        from .assets import import_csv
+        if (request.content_type or '').startswith('text/'):
+            text = request.body.decode('utf-8-sig', errors='replace')
+        else:
+            text = request.data.get('csv') if hasattr(request.data, 'get') else None
+            text = text if isinstance(text, str) else None
+        return Response(import_csv(request.user, text, dry_run=request.query_params.get('dryRun') == 'true',
+                                   dates=request.query_params.get('dates') or 'ad'))
 
 
 class MyAssetsView(LifecycleView):
@@ -286,4 +311,74 @@ class AssetReturnView(LifecycleView):
     @extend_schema(operation_id='lifecycle_asset_return', request=ReturnAssetIn, responses=dict)
     def post(self, request, id):
         lc.return_asset(request.user, id, request.data)
+        return Response(OK)
+
+
+# ---------------------------------------------------------------- facilities and personal vehicles (CH-14, EV-25; HR)
+
+class FacilitiesView(LifecycleView):
+    """GET /lifecycle/facilities?view=current|history|all&branchId=&orgUnitId=&search= ; POST adds one for employeeId."""
+
+    @extend_schema(operation_id='lifecycle_facilities', parameters=[FacilityQuery], responses=dict)
+    def get(self, request):
+        return Response({'facilities': fac.register(request.user, {k: v for k, v in request.query_params.dict().items() if v != ''})})
+
+    @extend_schema(operation_id='lifecycle_facility_add', request=RegisterFacilityIn, responses={201: dict})
+    def post(self, request):
+        return _created({'id': fac.register_add(request.user, request.data)})
+
+
+class FacilityView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_facility_update', request=FacilityIn, responses=dict)
+    def patch(self, request, id):
+        fac.update_facility(request.user, id, request.data)
+        return Response(OK)
+
+    @extend_schema(operation_id='lifecycle_facility_delete', request=None, responses=dict)
+    def delete(self, request, id):
+        fac.delete_facility(request.user, id)
+        return Response(OK)
+
+
+class EmployeeFacilitiesView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_employee_facilities', responses=dict)
+    def get(self, request, employee_id):
+        return Response({'facilities': fac.employee_facilities(request.user, employee_id)})
+
+    @extend_schema(operation_id='lifecycle_employee_facility_add', request=FacilityIn, responses={201: dict})
+    def post(self, request, employee_id):
+        return _created({'id': fac.add_facility(request.user, employee_id, request.data)})
+
+
+class EmployeeFacilityView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_employee_facility_update', request=FacilityIn, responses=dict)
+    def patch(self, request, employee_id, id):
+        fac.update_facility(request.user, id, request.data, employee_id=employee_id)
+        return Response(OK)
+
+    @extend_schema(operation_id='lifecycle_employee_facility_delete', request=None, responses=dict)
+    def delete(self, request, employee_id, id):
+        fac.delete_facility(request.user, id, employee_id=employee_id)
+        return Response(OK)
+
+
+class EmployeeVehiclesView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_employee_vehicles', responses=dict)
+    def get(self, request, employee_id):
+        return Response({'vehicles': fac.employee_vehicles(request.user, employee_id)})
+
+    @extend_schema(operation_id='lifecycle_employee_vehicle_add', request=VehicleIn, responses={201: dict})
+    def post(self, request, employee_id):
+        return _created({'id': fac.add_vehicle(request.user, employee_id, request.data)})
+
+
+class EmployeeVehicleView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_employee_vehicle_update', request=VehicleIn, responses=dict)
+    def patch(self, request, employee_id, id):
+        fac.update_vehicle(request.user, employee_id, id, request.data)
+        return Response(OK)
+
+    @extend_schema(operation_id='lifecycle_employee_vehicle_delete', request=None, responses=dict)
+    def delete(self, request, employee_id, id):
+        fac.delete_vehicle(request.user, employee_id, id)
         return Response(OK)

@@ -30,6 +30,36 @@ class BankFile(models.Model):
         return str(self.filename)
 
 
+class LoanScheme(models.Model):
+    """A loan or advance head, as Rigo's Advance, Loan Repayment and General Advance deduction heads: each is
+    recovered on its own payslip line, the salary component of the same code (migration 0110)."""
+
+    class Kind(models.TextChoices):
+        ADVANCE = 'advance', 'Advance'
+        LOAN = 'loan', 'Loan Repayment'
+        GENERAL_ADVANCE = 'general_advance', 'General Advance'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='loan_schemes')
+    # The salary component (a deduction) its instalments are recovered on.
+    code = models.TextField()
+    name = models.TextField()
+    kind = models.TextField(choices=Kind)
+    active = models.BooleanField(db_default=True)
+    sort_order = models.IntegerField(db_default=0)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan_scheme'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
 class Loan(models.Model):
     class Kind(models.TextChoices):
         LOAN = 'loan', 'Loan'
@@ -40,14 +70,26 @@ class Loan(models.Model):
         CLOSED = 'closed', 'Closed'
         PAUSED = 'paused', 'Paused'
 
+    class ScheduleMode(models.TextChoices):
+        FIXED = 'fixed', 'Fixed monthly amount'
+        MONTH_WISE = 'month_wise', 'Month-wise amount'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='loans')
     kind = models.TextField(choices=Kind, db_default='loan')
+    # Null for a loan recorded before schemes (recovered on the shared LOAN line).
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='loans', blank=True, null=True)
     principal = models.DecimalField(max_digits=14, decimal_places=2)
     emi = models.DecimalField(max_digits=14, decimal_places=2)
     start_bs_year = models.SmallIntegerField()
     start_bs_month = models.SmallIntegerField()
     installments = models.IntegerField()
+    taken_on = models.DateField(blank=True, null=True)
+    schedule_mode = models.TextField(choices=ScheduleMode, db_default='fixed')
+    # Recovered before Empora (the opening balance loaded from the previous payroll system).
+    opening_repaid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    # Rigo's "Loan account" of a Loan Repayment (free text).
+    account_ref = models.TextField(blank=True, null=True)
     status = models.TextField(choices=Status, db_default='active')
     note = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='loans_as_created_by', db_column='created_by', blank=True, null=True)
@@ -61,6 +103,25 @@ class Loan(models.Model):
 
     def __str__(self):
         return f'Loan {self.id}'
+
+
+class LoanSchedule(models.Model):
+    """One month of a month-wise plan: exactly this amount is recovered in that BS month."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    loan = models.ForeignKey(Loan, models.DO_NOTHING, related_name='schedule')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    company_scope = 'loan__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan_schedule'
+        unique_together = (('loan', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'LoanSchedule {self.id}'
 
 
 class LoanInstallment(models.Model):
@@ -94,7 +155,10 @@ class PayrollHold(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='payroll_holds')
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='payroll_holds')
-    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_run')
+    # None while a deferral (Rigo's Defer Payment, PP-23, migration 0117) waits for its month's run.
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_run', blank=True, null=True)
+    defer_bs_year = models.SmallIntegerField(blank=True, null=True)
+    defer_bs_month = models.SmallIntegerField(blank=True, null=True)
     amount = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     reason = models.TextField()
     status = models.TextField(choices=Status, db_default='held')
@@ -322,6 +386,10 @@ class SalaryAssignment(models.Model):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wage_rate times the days or hours paid.
     wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
     wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    # The pay change that put it in force (PS-8): Rigo's event reason and note, and the heads disabled from its start.
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    disabled_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -361,6 +429,9 @@ class SalaryAssignmentHistory(models.Model):
     request_id = models.UUIDField(blank=True, null=True)
     wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
     wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    disabled_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -563,3 +634,326 @@ class AttendanceReopen(models.Model):
 
     def __str__(self):
         return f'AttendanceReopen {self.run_id} {self.employee_id}'
+
+
+class GlAccount(models.Model):
+    """An account of the payroll voucher (Rigo's Voucher Setting › Account Groups; migration 0111)."""
+
+    class Kind(models.TextChoices):
+        PAY = 'pay', 'Pay (debit)'
+        DEDUCTION = 'deduction', 'Deduction (credit)'
+        NET_PAY = 'net_pay', 'Net Pay (balance)'
+
+    class Detail(models.TextChoices):
+        SUM_COMPANY = 'sum_company', 'SUM Company'
+        SUM_BRANCH = 'sum_branch', 'SUM Branch'
+        SUM_DEPARTMENT = 'sum_department', 'SUM Department'
+        SUM_COST_CENTRE = 'sum_cost_centre', 'SUM Cost Centre'
+        EMPLOYEE = 'employee', 'Employee-wise'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='gl_accounts')
+    code = models.TextField()
+    name = models.TextField()
+    kind = models.TextField(choices=Kind)
+    detail = models.TextField(choices=Detail)
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'gl_account'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name}'
+
+
+class GlMapping(models.Model):
+    """Which account a pay head or system line goes to (Rigo's Voucher Setting › Association)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='gl_mappings')
+    head = models.TextField()
+    account = models.ForeignKey(GlAccount, models.DO_NOTHING, related_name='mappings')
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'gl_mapping'
+        unique_together = (('company', 'head'),)
+
+    def __str__(self):
+        return f'{self.head} -> {self.account_id}'
+
+
+class EmployeeLedgerCode(models.Model):
+    """An employee's sub-ledger code: for every Employee-wise account (no account), or for one account."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='ledger_codes')
+    account = models.ForeignKey(GlAccount, models.DO_NOTHING, related_name='ledger_codes', blank=True, null=True)
+    code = models.TextField()
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_ledger_code'
+
+    def __str__(self):
+        return str(self.code)
+
+
+class PayChangeReason(models.Model):
+    """An event reason of a pay change (Rigo's Salary Change event reasons; PS-8, migration 0112)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_change_reasons')
+    code = models.TextField()
+    name = models.TextField()
+    sort_order = models.IntegerField(db_default=0)
+    active = models.BooleanField(db_default=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_reason'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
+class SalaryAssignmentLine(models.Model):
+    """A head given to one person outside their salary structure, from a BS month and optionally until one (PS-8)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='pay_lines')
+    code = models.TextField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    from_bs_year = models.SmallIntegerField()
+    from_bs_month = models.SmallIntegerField()
+    to_bs_year = models.SmallIntegerField(blank=True, null=True)
+    to_bs_month = models.SmallIntegerField(blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_assignment_line'
+
+    def __str__(self):
+        return f'{self.code} {self.amount}'
+
+
+class PayStop(models.Model):
+    """Rigo's Stop Payment: pay stopped from a date until it resumes (PP-5, migration 0113)."""
+    class Category(models.TextChoices):
+        LEAVE_OF_ABSENCE = 'leave_of_absence', 'Leave of absence'
+        SUSPENSION = 'suspension', 'Suspension'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACTIVE = 'active', 'Stopped'
+        RESUMED = 'resumed', 'Resumed'
+        CANCELLED = 'cancelled', 'Cancelled'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_stops')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='pay_stops')
+    career_event = models.ForeignKey('empora.CareerEvent', models.DO_NOTHING, related_name='pay_stops', blank=True, null=True)
+    category = models.TextField(choices=Category)
+    reason = models.TextField()
+    from_date = models.DateField()
+    to_date = models.DateField(blank=True, null=True)
+    deduct_service = models.BooleanField(db_default=False)
+    note = models.TextField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='active')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    resumed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='resumed_by', blank=True, null=True)
+    resumed_at = models.DateTimeField(blank=True, null=True)
+    cancel_reason = models.TextField(blank=True, null=True)
+    cancelled_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='cancelled_by', blank=True, null=True)
+    cancelled_at = models.DateTimeField(blank=True, null=True)
+    # The regular run that paid the stopped days back (payroll policy stoppedPay = paid_on_resume).
+    paid_back_run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='+', blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_stop'
+
+    def __str__(self):
+        return f'{self.employee_id} {self.from_date}'
+
+
+class PayChangeBatch(models.Model):
+    """Pay changes for many employees under one approval (PS-9 assign to similar employees, PP-14 mass increment;
+    migration 0115)."""
+    class Kind(models.TextChoices):
+        ASSIGN = 'assign', 'Assign to similar employees'
+        INCREMENT = 'increment', 'Mass increment'
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PENDING = 'pending', 'Waiting'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_change_batches')
+    kind = models.TextField(choices=Kind)
+    codes = ArrayField(models.TextField())
+    linked_mode = models.TextField(choices=[('recalculate', 'Recalculate'), ('keep', 'Keep')], blank=True, null=True)
+    effective = models.DateField(blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    filters = models.JSONField(db_default={})
+    step = models.SmallIntegerField(db_default=1)
+    status = models.TextField(choices=Status, db_default='draft')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_batch'
+
+
+class PayChangeBatchRow(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    batch = models.ForeignKey(PayChangeBatch, models.CASCADE, related_name='rows')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    before = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    after = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+
+    company_scope = 'batch__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_batch_row'
+        unique_together = (('batch', 'employee'),)
+
+
+class ArrearsPaid(models.Model):
+    """Arrears a run paid for one employee's locked month (PP-21, migration 0116): each month's arrears are paid once."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    source_run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='+')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    paid_run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='+')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    basic_amount = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    paid_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    overridden = models.BooleanField(db_default=False)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'arrears_paid'
+        unique_together = (('paid_run', 'employee', 'source_run'),)
+
+
+class SalaryAdvanceRule(models.Model):
+    """Rigo's Salary Advance Rule (PS-19, migration 0118), one per company. `categories`: [{categoryId,
+    minServiceMonths, maxPercent}] per worker category (Rigo's Status); a category not listed cannot request."""
+
+    class ServiceFrom(models.TextChoices):
+        JOIN = 'join', 'Date of Joining'
+        STATUS = 'status', 'Eligible Status change date'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.OneToOneField('empora.Company', models.DO_NOTHING, related_name='+')
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    max_installments = models.SmallIntegerField(db_default=6)
+    max_start_deferral = models.SmallIntegerField(db_default=2)
+    base_codes = ArrayField(models.TextField(), db_default=[])
+    service_from = models.TextField(choices=ServiceFrom, db_default='join')
+    requests_enabled = models.BooleanField(db_default=True)
+    categories = models.JSONField(db_default=[])
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_advance_rule'
+
+
+class AdvanceRequest(models.Model):
+    """An employee's salary advance request (PS-19, migration 0118); approval creates the loan."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='+')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    installments = models.SmallIntegerField()
+    start_bs_year = models.SmallIntegerField()
+    start_bs_month = models.SmallIntegerField()
+    reason = models.TextField()
+    max_allowed = models.DecimalField(max_digits=14, decimal_places=2)
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    loan = models.ForeignKey(Loan, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'advance_request'
+
+
+class PayResetRule(models.Model):
+    """Rigo's Reset Income Rule (PS-26, migration 0119): the income heads stopped, through an approval, when the event
+    applies to an employee."""
+
+    class Event(models.TextChoices):
+        BRANCH_TRANSFER = 'branch_transfer', 'Branch Transfer'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    event = models.TextField(choices=Event)
+    codes = ArrayField(models.TextField(), db_default=[])
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_reset_rule'
+        unique_together = (('company', 'event'),)

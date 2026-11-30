@@ -21,6 +21,8 @@ class Asset(models.Model):
         AVAILABLE = 'available', 'Available'
         ASSIGNED = 'assigned', 'Assigned'
         RETIRED = 'retired', 'Retired'
+        # Returned for personal use (EV-24): the person kept it.
+        GIVEN_AWAY = 'given_away', 'Given away'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='assets')
@@ -47,6 +49,11 @@ class Asset(models.Model):
 
 
 class AssetAssignment(models.Model):
+    class Treatment(models.TextChoices):
+        RETURNED = 'returned', 'Returned'
+        PERSONAL_USE = 'personal_use', 'Personal use'
+        DISPOSED = 'disposed', 'Disposed'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     asset = models.ForeignKey(Asset, models.DO_NOTHING, related_name='asset_assignments')
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='asset_assignments')
@@ -55,6 +62,8 @@ class AssetAssignment(models.Model):
     returned_on = models.DateField(blank=True, null=True)
     condition_out = models.TextField(blank=True, null=True)
     condition_in = models.TextField(blank=True, null=True)
+    # What became of the asset at the return (set exactly when returned_on is).
+    return_treatment = models.TextField(choices=Treatment, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     assigned_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='asset_assignments_as_assigned_by', db_column='assigned_by', blank=True, null=True)
     returned_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='asset_assignments_as_returned_by', db_column='returned_by', blank=True, null=True)
@@ -328,3 +337,56 @@ class ProbationReview(models.Model):
 
     def __str__(self):
         return f'ProbationReview {self.id}'
+
+
+class EmployeeFacility(models.Model):
+    """A facility given to an employee (Rigo's Profile › Assets › Facility): current until its end date has passed."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    name = models.TextField()
+    description = models.TextField(blank=True, null=True)
+    start_date = models.DateField(blank=True, null=True)
+    end_date = models.DateField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_facility'
+
+    def __str__(self):
+        return f'EmployeeFacility {self.id}'
+
+
+class EmployeeVehicle(models.Model):
+    """A personal vehicle of an employee (Rigo's Profile › Assets › Personal vehicle). HR only."""
+    class Type(models.TextChoices):
+        CAR = 'car', 'Car'
+        JEEP = 'jeep', 'Jeep'
+        MOTORBIKE = 'motorbike', 'Motorbike'
+        SCOOTER = 'scooter', 'Scooter'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    vehicle_type = models.TextField(choices=Type)
+    brand = models.TextField(blank=True, null=True)
+    model = models.TextField(blank=True, null=True)
+    number = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_vehicle'
+
+    def __str__(self):
+        return f'EmployeeVehicle {self.id}'

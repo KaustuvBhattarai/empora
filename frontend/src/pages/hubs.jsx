@@ -25,11 +25,19 @@ const AllowanceRulesPage = lazy(() => import('./payroll/AllowanceRulesPage'));
 const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage'));
 const DeclarationsPage = lazy(() => import('./payroll/DeclarationsPage'));
 const LoansPage = lazy(() => import('./payroll/LoansPage'));
+const AccountingPage = lazy(() => import('./payroll/AccountingPage'));
+const PayrollOptionsPage = lazy(() => import('./payroll/PayrollOptionsPage'));
+const MyAdvancePage = lazy(() => import('./employee/MyAdvancePage'));
+const SalaryJournalPage = lazy(() => import('./payroll/SalaryJournalPage'));
 const RulesPage = lazy(() => import('./payroll/RulesPage'));
 const PayrollReportsPage = lazy(() => import('./payroll/compliance/PayrollReportsPage'));
 const OptimumCitPage = lazy(() => import('./payroll/compliance/OptimumCitPage'));
 const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalancesPage'));
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
+const PayrollOverviewPage = lazy(() => import('./payroll/PayrollOverviewPage'));
+const PayChangesPage = lazy(() => import('./payroll/PayChangesPage'));
+const MassIncrementPage = lazy(() => import('./payroll/MassIncrementPage'));
+const ArrearReviewPage = lazy(() => import('./payroll/ArrearReviewPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
 const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
@@ -41,6 +49,7 @@ const UsersPage = lazy(() => import('./hr/UsersPage'));
 const SetupPage = lazy(() => import('./hr/SetupPage'));
 const ApprovalFlowsPage = lazy(() => import('./hr/ApprovalFlowsPage'));
 const PrivacyRetentionPage = lazy(() => import('./hr/PrivacyRetentionPage'));
+const SystemAccessPage = lazy(() => import('./hr/SystemAccessPage'));
 const ProfilePage = lazy(() => import('./employee/ProfilePage'));
 const MyDataPage = lazy(() => import('./employee/MyDataPage'));
 const MyTicketsPage = lazy(() => import('./helpdesk/MyTicketsPage'));
@@ -198,13 +207,21 @@ export function PayrollHub() {
     <Hub
       pages={[
         { path: '/payroll', element: <PayrollHubPage /> },
+        { path: '/payroll/overview', element: <PayrollOverviewPage /> },
         { path: '/payroll/structures', element: <StructuresPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
+        { path: '/payroll/pay-changes', element: <PayChangesPage /> },
+        { path: '/payroll/pay-changes/mass/new', element: <MassIncrementPage /> },
+        { path: '/payroll/pay-changes/mass/:id', element: <MassIncrementPage /> },
+        { path: '/payroll/runs/:id/arrears', element: <ArrearReviewPage /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
         { path: '/payroll/loans', element: <LoansPage /> },
         { path: '/payroll/reports', element: <PayrollReportsPage /> },
+        { path: '/payroll/reports/journal', element: <SalaryJournalPage /> },
+        { path: '/payroll/accounting', element: <AccountingPage /> },
+        { path: '/payroll/options', element: <PayrollOptionsPage /> },
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
@@ -230,6 +247,7 @@ export function SettingsHub() {
         { path: '/settings/features', element: <FeaturesPage /> },
         { path: '/settings/setup', element: <SetupPage /> },
         { path: '/settings/privacy', element: <PrivacyRetentionPage /> },
+        { path: '/settings/system-access', element: <SystemAccessPage /> },
       ]}
     />
   );
@@ -272,6 +290,7 @@ export function MyPayHub() {
       pages={[
         { path: '/me/payslips', element: <PayslipsPage /> },
         { path: '/me/payslips/tax', element: <MyTaxPage /> },
+        { path: '/me/payslips/advance', element: <MyAdvancePage /> },
       ]}
     />
   );

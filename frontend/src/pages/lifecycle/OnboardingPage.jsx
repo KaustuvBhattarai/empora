@@ -27,6 +27,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { AssetsPanel } from './AssetsPanel';
+import { FacilitiesPanel } from './FacilitiesPanel';
 import { CaseDrawer } from './CaseDrawer';
 import { ProbationReviewModal } from './ProbationReviewModal';
 import { TemplatesPanel } from './TemplatesPanel';
@@ -447,7 +448,7 @@ function LifecycleSettings() {
   );
 }
 
-const TABS = ['joiners', 'probation', 'templates', 'assets', 'settings'];
+const TABS = ['joiners', 'probation', 'templates', 'assets', 'facilities', 'settings'];
 
 export default function OnboardingPage() {
   const [f, setFilters] = useUrlFilters(ONBOARDING_FILTERS);
@@ -467,6 +468,7 @@ export default function OnboardingPage() {
           { value: 'probation', label: 'Probation' },
           { value: 'templates', label: 'Checklists' },
           { value: 'assets', label: 'Assets' },
+          { value: 'facilities', label: 'Facilities' },
           { value: 'settings', label: 'Settings' },
         ]}
       />
@@ -474,6 +476,7 @@ export default function OnboardingPage() {
       {tab === 'probation' ? <ProbationPanel /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="onboarding" /> : null}
       {tab === 'assets' ? <AssetsPanel /> : null}
+      {tab === 'facilities' ? <FacilitiesPanel /> : null}
       {tab === 'settings' ? <LifecycleSettings /> : null}
     </Stack>
   );

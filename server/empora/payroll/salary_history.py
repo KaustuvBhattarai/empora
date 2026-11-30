@@ -94,7 +94,7 @@ def write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) ->
     rate = b.get('wageRate') if basis != 'monthly' else None
     history = [SalaryAssignmentHistory(
         employee_id=employee_id, structure_version_id=r.structure_version_id, valid=r.valid, base_amounts=r.base_amounts,
-        wage_basis=r.wage_basis, wage_rate=r.wage_rate,
+        wage_basis=r.wage_basis, wage_rate=r.wage_rate, reason_code=r.reason_code, note=r.note, disabled_codes=r.disabled_codes,
         created_by_id=r.created_by_id, created_at=r.created_at, change=change, replaced_from=start, changed_by_id=actor_id,
         request_id=extra.get('requestId'), valid_after=DateRange(r.valid.lower, start, '[)') if change == 'closed' else None)
         for change, group in (('superseded', superseded), ('closed', closed)) for r in group]
@@ -106,7 +106,8 @@ def write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) ->
         SalaryAssignment.objects.filter(employee_id=employee_id, valid=r.valid).update(valid=DateRange(r.valid.lower, start, '[)'))
     SalaryAssignment.objects.create(employee_id=employee_id, structure_version_id=b['structureVersionId'],
                                     valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=actor_id,
-                                    wage_basis=basis, wage_rate=rate)
+                                    wage_basis=basis, wage_rate=rate, reason_code=b.get('reasonCode') or None,
+                                    note=(b.get('note') or '').strip() or None, disabled_codes=list(b.get('disabledCodes') or []))
     (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
      .update(frozen_at=Coalesce(F('frozen_at'), Now())))
     replaced = [{'change': h.change, 'from': _iso(h.valid.lower), 'to': _last_day(h.valid),

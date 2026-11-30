@@ -13,7 +13,7 @@ import pytest
 from empora.db import models as m
 from empora.leave import services
 from tests.multicompany.conftest import world  # noqa: F401  (the group world replaces the leave world here)
-from tests.web.factories import htmx, make_employee
+from tests.web.factories import htmx, make_employee, set_safeguards
 
 
 def _type(company, code='CASUAL', **kw):
@@ -111,6 +111,9 @@ def test_two_company_person_uses_the_active_company_employee_record(world):  # n
 def test_group_hr_works_on_leave_in_every_company_of_the_group(world):  # noqa: F811
     t, emp = _type(world.beta), _beta_employee(world)
     alpha_type, alpha_emp = _type(world.alpha), m.Employee.objects.get(pk=world.solo.employee_id)
+    # Entries post at once without four-eyes (with it on they wait for a second HR user: tests/leave/test_record_adjustments.py).
+    for co in (world.alpha, world.beta):
+        set_safeguards(co, maker_checker=False)
     c = world.signed_in(world.ghr, world.alpha)
     r = c.post('/api/v1/leave/adjust', {'employeeId': str(alpha_emp.id), 'leaveTypeId': str(alpha_type.id), 'deltaDays': 3,
                                         'reason': 'opening'}, content_type='application/json')

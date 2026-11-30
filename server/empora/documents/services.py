@@ -131,6 +131,10 @@ def audience_queryset(company_id: str, p: dict, only_employee: str | None = None
         qs = qs.filter(pk=only_employee)
     if p['audience'] == Audience.ALL:
         return qs
+    if p['audience'] == Audience.GROUP:
+        from .resources import group_members, group_rules
+        return qs.filter(pk__in=group_members(company_id, group_rules(company_id, p.get('access_group_id')),
+                                              [only_employee] if only_employee else None))
     ids = [str(x) for x in (p.get('audience_ids') or [])]
     if not ids:
         return qs.none()
@@ -165,10 +169,18 @@ class AudienceIndex:
             if unit_id:
                 self.by_unit[str(unit_id)].add(str(employee_id))
         self._children: dict[str, list[str]] | None = None
+        self._groups: dict[str, set[str]] = {}
 
     def ids(self, p: dict) -> list[str]:
         if p['audience'] == Audience.ALL:
             return self.everyone
+        if p['audience'] == Audience.GROUP:
+            from .resources import group_members, group_rules
+            gid = str(p.get('access_group_id') or '')
+            if gid not in self._groups:
+                self._groups[gid] = group_members(self.company_id, group_rules(self.company_id, gid) if gid else [], self.everyone)
+            members = self._groups[gid]
+            return [e for e in self.everyone if e in members]
         wanted = [str(x) for x in (p.get('audience_ids') or [])]
         if not wanted:
             return []
@@ -278,9 +290,9 @@ def _acknowledged(policy_id, employee_ids) -> set[str]:
 def _policy_nudges(now: datetime) -> int:
     """A weekly reminder to everyone in the audience of a policy that needs acknowledgement and is two days old."""
     sent = 0
-    policies = (CompanyPolicy.objects.filter(archived_at__isnull=True, requires_ack=True,
+    policies = (CompanyPolicy.objects.filter(archived_at__isnull=True, requires_ack=True, stage=CompanyPolicy.Stage.PUBLISHED,
                                              published_at__lt=now - timedelta(days=2))
-                .order_by('published_at', 'id').values('id', 'company_id', 'title', 'audience', 'audience_ids'))
+                .order_by('published_at', 'id').values('id', 'company_id', 'title', 'audience', 'audience_ids', 'access_group_id'))
     audiences: dict[str, AudienceIndex] = {}
     for p in policies:
         cid = str(p['company_id'])
@@ -927,7 +939,10 @@ def cancel_request(user: AuthUser, request_id: str) -> dict:
 
 # ---------------------------------------------------------------- company policies
 
-POLICY_FIELDS = ('id', 'title', 'description', 'audience', 'audience_ids', 'requires_ack', 'published_at')
+POLICY_FIELDS = ('id', 'title', 'description', 'audience', 'audience_ids', 'requires_ack', 'published_at', 'kind', 'stage',
+                 'category_id', 'access_group_id', 'ack_template_id', 'onboarding')
+Stage = CompanyPolicy.Stage
+Kind = CompanyPolicy.Kind
 
 
 def _policies(company_id: str) -> models.QuerySet:
@@ -942,27 +957,37 @@ def _my_ack(employee_id: str | None):
 
 
 def list_policies(user: AuthUser, query: dict | None = None) -> list[dict]:
+    """HR: every resource (drafts too), with the stage, category, access group and onboarding filters (EV-27).
+    An employee: the published resources addressed to them."""
     company_id = company_id_of(user)
     q = _q(PolicyArchivedQuery, query)
+    names = {'category_name': F('category__name'), 'access_group_name': F('access_group__name'),
+             'ack_text': F('ack_template__body')}
     if is_hr(user):
         qs = _policies(company_id)
         if q.get('archived') != '1':
             qs = qs.filter(archived_at__isnull=True)
+        for key, col in (('stage', 'stage'), ('categoryId', 'category_id'), ('accessGroupId', 'access_group_id')):
+            if q.get(key):
+                qs = qs.filter(**{col: q[key]})
+        if q.get('onboarding'):
+            qs = qs.filter(onboarding=q['onboarding'] == '1')
         qs = (qs.order_by(F('archived_at').asc(nulls_first=True), '-published_at')
               .values(*POLICY_FIELDS, 'archived_at', filename=F('file__filename'), my_ack_at=_my_ack(user.employee_id),
-                      acks=Count('policy_acks', filter=Q(policy_acks__employee__status=ACTIVE))))
+                      acks=Count('policy_acks', filter=Q(policy_acks__employee__status=ACTIVE)), **names))
         out = []
         audiences = AudienceIndex(company_id)
         for p in qs:
             p = plain(p)
             ids = audiences.ids(p)
             out.append({**p, 'audience_size': len(ids),
-                        'in_audience': bool(user.employee_id) and not p['archived_at'] and user.employee_id in ids})
+                        'in_audience': (bool(user.employee_id) and not p['archived_at'] and p['stage'] == Stage.PUBLISHED
+                                        and user.employee_id in ids)})
         return out
     if not user.employee_id:
         return []
-    qs = (_policies(company_id).filter(archived_at__isnull=True).order_by('-published_at')
-          .values(*POLICY_FIELDS, filename=F('file__filename'), my_ack_at=_my_ack(user.employee_id)))
+    qs = (_policies(company_id).filter(archived_at__isnull=True, stage=Stage.PUBLISHED).order_by('-published_at')
+          .values(*POLICY_FIELDS, filename=F('file__filename'), my_ack_at=_my_ack(user.employee_id), **names))
     out = []
     audiences = AudienceIndex(company_id, user.employee_id)
     for p in qs:
@@ -970,75 +995,128 @@ def list_policies(user: AuthUser, query: dict | None = None) -> list[dict]:
         if audiences.ids(p):
             out.append({'id': p['id'], 'title': p['title'], 'description': p['description'], 'requires_ack': p['requires_ack'],
                         'published_at': p['published_at'], 'filename': p['filename'], 'my_ack_at': p['my_ack_at'],
+                        'kind': p['kind'], 'category_name': p['category_name'], 'ack_text': p['ack_text'],
                         'in_audience': True})
     return out
 
 
-def publish_policy(user: AuthUser, body: dict) -> dict:
-    _require_hr(user)
-    company_id = company_id_of(user)
-    b = _body(CompanyPolicyIn, body)
-    aud, aud_ids = b['audience'], b['audienceIds']
+def _check_audience(company_id: str, aud: str, aud_ids: list, group_id) -> None:
+    if aud == Audience.GROUP:
+        if not group_id:
+            raise BadRequestError('choose an access group')
+        return
     if aud != Audience.ALL and not aud_ids:
         raise BadRequestError(f'choose at least one {aud}')
     if aud != Audience.ALL:
         model = Branch if aud == Audience.BRANCH else OrgUnit
         if model.objects.for_company(company_id).filter(pk__in=aud_ids).count() != len(set(aud_ids)):
             raise BadRequestError(f'unknown {aud}')
-    stored_ids = [] if aud == Audience.ALL else aud_ids
+
+
+def _announce(company_id: str, pid: str, title: str, p: dict, requires_ack: bool) -> None:
+    """Tell everyone a resource is addressed to that it is published (and start the reminders when it needs reading)."""
+    nudged = []
+    for employee_id in audience_ids(company_id, p):
+        user_id = user_id_for_employee(employee_id)
+        if not user_id:
+            continue
+        notify(company_id=company_id, user_id=user_id, employee_id=employee_id, template='policy.published',
+               title=f'Please read: {title}' if requires_ack else f'New company document: {title}',
+               body=(f'{title} has been published. Read it and acknowledge it under Profile, Documents & letters.'
+                     if requires_ack else f'{title} is available under Profile, Documents & letters.'),
+               payload={'policyId': pid})
+        if requires_ack:
+            nudged.append(PolicyNudge(policy_id=pid, employee_id=employee_id))
+    PolicyNudge.objects.bulk_create(nudged, ignore_conflicts=True)
+
+
+def publish_policy(user: AuthUser, body: dict) -> dict:
+    """Add a resource: a file or a page; published at once (its audience is told) or kept as a draft."""
+    from .resources import check_refs
+    _require_hr(user)
+    company_id = company_id_of(user)
+    b = _body(CompanyPolicyIn, body)
+    aud, aud_ids = b['audience'], b['audienceIds']
+    group_id = b.get('accessGroupId') if aud == Audience.GROUP else None
+    _check_audience(company_id, aud, aud_ids, group_id)
+    check_refs(company_id, {**b, 'accessGroupId': group_id})
+    kind = b['kind']
+    if kind == Kind.FILE and not b.get('fileId'):
+        raise BadRequestError('choose the file')
+    if kind == Kind.PAGE and not (b.get('body') or '').strip():
+        raise BadRequestError('write the page')
+    stored_ids = [] if aud in (Audience.ALL, Audience.GROUP) else aud_ids
+    file_id = b.get('fileId') if kind == Kind.FILE else None
     with transaction.atomic():
         p = CompanyPolicy.objects.create(company_id=company_id, title=b['title'], description=b.get('description'),
-                                         file_id=b['fileId'], audience=aud, audience_ids=stored_ids,
-                                         requires_ack=b['requiresAck'], created_by_id=user.id)
+                                         kind=kind, file_id=file_id, body=b.get('body') if kind == Kind.PAGE else None,
+                                         stage=b['stage'], category_id=b.get('categoryId'), access_group_id=group_id,
+                                         ack_template_id=b.get('ackTemplateId'), onboarding=b['onboarding'],
+                                         audience=aud, audience_ids=stored_ids, requires_ack=b['requiresAck'], created_by_id=user.id)
         pid = str(p.id)
-        attach_file(company_id=company_id, file_id=b['fileId'], user_id=user.id, purpose='company_document',
-                    attached_to=f'company_policy:{pid}')
-        nudged = []
-        for employee_id in audience_ids(company_id, {'audience': aud, 'audience_ids': stored_ids}):
-            user_id = user_id_for_employee(employee_id)
-            if not user_id:
-                continue
-            notify(company_id=company_id, user_id=user_id, employee_id=employee_id, template='policy.published',
-                   title=f"Please read: {b['title']}" if b['requiresAck'] else f"New company document: {b['title']}",
-                   body=(f"{b['title']} has been published. Read it and acknowledge it under Profile, Documents & letters."
-                         if b['requiresAck'] else f"{b['title']} is available under Profile, Documents & letters."),
-                   payload={'policyId': pid})
-            if b['requiresAck']:
-                nudged.append(PolicyNudge(policy_id=pid, employee_id=employee_id))
-        PolicyNudge.objects.bulk_create(nudged, ignore_conflicts=True)
+        if file_id:
+            attach_file(company_id=company_id, file_id=file_id, user_id=user.id, purpose='company_document',
+                        attached_to=f'company_policy:{pid}')
+        if b['stage'] == Stage.PUBLISHED:
+            _announce(company_id, pid, b['title'], {'audience': aud, 'audience_ids': stored_ids, 'access_group_id': group_id},
+                      b['requiresAck'])
         audit('create', 'company_policy', actor_id=user.id, row_id=pid,
-              after={'title': b['title'], 'audience': aud, 'requiresAck': b['requiresAck']})
+              after={'title': b['title'], 'audience': aud, 'requiresAck': b['requiresAck'], 'kind': kind, 'stage': b['stage']})
     return {'id': pid}
 
 
 def update_policy(user: AuthUser, policy_id: str, body: dict) -> dict:
+    """Change a resource; `stage: published` publishes a draft (now), and its audience is told."""
+    from .resources import check_refs
     _require_hr(user)
     company_id = company_id_of(user)
     pid = parse_uuid(policy_id)
     b = _body(CompanyPolicyPatchIn, body)
+    check_refs(company_id, b)
     fields: dict = {}
     _set_if(fields, 'title', b.get('title'))
     _set_if(fields, 'requires_ack', b.get('requiresAck'))
-    if 'description' in b:
-        fields['description'] = b['description']
+    _set_if(fields, 'onboarding', b.get('onboarding'))
+    for key, col in (('description', 'description'), ('categoryId', 'category_id'), ('ackTemplateId', 'ack_template_id')):
+        if key in b:
+            fields[col] = b[key]
     if b.get('archived') is not None:
         fields['archived_at'] = Coalesce('archived_at', Now()) if b['archived'] else None
     with transaction.atomic():
-        qs = _policies(company_id).filter(pk=pid)
-        if not (qs.update(**fields) if fields else qs.exists()):
+        row = (_policies(company_id).select_for_update().filter(pk=pid)
+               .values('id', 'title', 'kind', 'stage', 'audience', 'audience_ids', 'access_group_id', 'requires_ack').first())
+        if not row:
             raise NotFoundError('policy not found')
+        if 'body' in b:
+            if row['kind'] != Kind.PAGE:
+                raise BadRequestError('only a page has a body')
+            if not (b['body'] or '').strip():
+                raise BadRequestError('write the page')
+            fields['body'] = b['body']
+        publishing = b.get('stage') == Stage.PUBLISHED and row['stage'] == Stage.DRAFT
+        if publishing:
+            fields.update(stage=Stage.PUBLISHED, published_at=Now())
+        if fields:
+            _policies(company_id).filter(pk=pid).update(**fields)
+        if publishing:
+            _announce(company_id, str(pid), fields.get('title') or row['title'], plain(row),
+                      fields.get('requires_ack', row['requires_ack']))
         audit('update', 'company_policy', actor_id=user.id, row_id=pid, after=b)
     return {'ok': True}
 
 
 def _load_policy_for(user: AuthUser, policy_id: str) -> tuple[str, dict, bool]:
+    """The resource, if HR, or if it is published and addressed to this employee (a draft is invisible to them)."""
     company_id = company_id_of(user)
     row = (_policies(company_id).filter(pk=parse_uuid(policy_id))
-           .values('id', 'title', 'file_id', 'audience', 'audience_ids', 'requires_ack', 'archived_at').first())
+           .values('id', 'title', 'description', 'file_id', 'kind', 'body', 'stage', 'audience', 'audience_ids', 'access_group_id',
+                   'requires_ack', 'archived_at', 'onboarding', ack_text=F('ack_template__body'), category_name=F('category__name'))
+           .first())
     if not row:
         raise NotFoundError('policy not found')
     row = plain(row)
-    member = bool(user.employee_id) and not row['archived_at'] and bool(audience_ids(company_id, row, user.employee_id))
+    member = (bool(user.employee_id) and not row['archived_at'] and row['stage'] == Stage.PUBLISHED
+              and bool(audience_ids(company_id, row, user.employee_id)))
     if not is_hr(user) and not member:
         raise NotFoundError('policy not found')
     return company_id, row, member
@@ -1050,15 +1128,21 @@ def get_policy(user: AuthUser, policy_id: str) -> dict:
 
 def policy_file(user: AuthUser, policy_id: str) -> dict:
     company_id, row, _ = _load_policy_for(user, policy_id)
+    if not row['file_id']:
+        raise NotFoundError('this resource is a page, not a file')
     return read_file(company_id, row['file_id'])
 
 
 def acknowledge_policy(user: AuthUser, policy_id: str) -> dict:
-    _, row, member = _load_policy_for(user, policy_id)
+    """The employee confirms they read it; an onboarding task that points to it is then done."""
+    from .resources import complete_onboarding_tasks
+    company_id, row, member = _load_policy_for(user, policy_id)
     if not member:
         raise ForbiddenError('this policy is not addressed to you')
-    PolicyAck.objects.bulk_create([PolicyAck(policy_id=row['id'], employee_id=user.employee_id)], ignore_conflicts=True)
-    return {'ok': True}
+    with transaction.atomic():
+        PolicyAck.objects.bulk_create([PolicyAck(policy_id=row['id'], employee_id=user.employee_id)], ignore_conflicts=True)
+        done = complete_onboarding_tasks(company_id, str(user.employee_id), row['id'], user.id)
+    return {'ok': True, **({'tasksDone': done} if done else {})}
 
 
 def policy_acks(user: AuthUser, policy_id: str) -> list[dict]:
@@ -1079,6 +1163,8 @@ def remind_policy(user: AuthUser, policy_id: str) -> dict:
     company_id, row, _ = _load_policy_for(user, policy_id)
     if row['archived_at']:
         raise ConflictError('this policy is archived')
+    if row['stage'] != Stage.PUBLISHED:
+        raise ConflictError('this resource is a draft; publish it first')
     ids = audience_ids(company_id, row)
     done = _acknowledged(row['id'], ids)
     sent = sum(1 for employee_id in ids if employee_id not in done and _remind(company_id, row, employee_id))

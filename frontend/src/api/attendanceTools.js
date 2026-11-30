@@ -14,8 +14,10 @@ export const attendanceTools = {
   applyPenalties: (bsYear, bsMonth, employeeIds) =>
     post('/attendance-tools/penalties/apply', { bsYear, bsMonth, ...(employeeIds ? { employeeIds } : {}) }),
   reversePenalty: (id, reason) => post(`/attendance-tools/penalties/${id}/reverse`, { reason }),
-  issues: (from, to) => get('/attendance-tools/issues', { from, to }),
-  issueSummary: (bsYear, bsMonth) => get('/attendance-tools/issues/summary', { bsYear, bsMonth }),
+  issues: (from, to, filters = {}) => get('/attendance-tools/issues', { from, to, ...filters }),
+  issueSummary: (bsYear, bsMonth, filters = {}) => get('/attendance-tools/issues/summary', { bsYear, bsMonth, ...filters }),
+  // Remind all (Rigo's Notify All): kind = absent | leave | time.
+  nudgeAll: (kind, from, to, filters = {}) => post('/attendance-tools/issues/nudge-all', { kind, from, to, ...filters }),
   nudgeEmployee: (employeeId, from, to) => post('/attendance-tools/issues/nudge', { target: 'employee', employeeId, from, to }),
   nudgeApprover: (instanceId) => post('/attendance-tools/issues/nudge', { target: 'approver', instanceId }),
   checkUpload: (csv) => post('/attendance-tools/upload/check', { csv }),

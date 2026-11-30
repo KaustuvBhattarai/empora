@@ -222,7 +222,10 @@ def test_hr_policy_rows_have_the_ts_columns_and_types(a):
     rows = a.hr.get('/documents/policies').json()['policies']
     p = next(x for x in rows if x['id'] == pid)
     assert set(p) == {'id', 'title', 'description', 'audience', 'audience_ids', 'requires_ack', 'published_at',
-                      'archived_at', 'filename', 'acks', 'audience_size', 'my_ack_at', 'in_audience'}
+                      'archived_at', 'filename', 'acks', 'audience_size', 'my_ack_at', 'in_audience',
+                      # Organization resources (EV-27).
+                      'kind', 'stage', 'category_id', 'access_group_id', 'ack_template_id', 'onboarding', 'category_name',
+                      'access_group_name', 'ack_text'}
     assert (p['description'], p['audience'], p['audience_ids'], p['archived_at'], p['acks']) == (None, 'all', [], None, 0)
     assert TS.match(p['published_at']) and isinstance(p['audience_size'], int) and p['filename'] == 'doc.pdf'
     # A branch audience keeps its ids as strings.

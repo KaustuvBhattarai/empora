@@ -221,12 +221,47 @@ def policies(request):
     return Response({'policies': services.list_policies(request.user, _query(request))})
 
 
-@extend_schema(request=s.CompanyPolicyPatchIn, responses=s.DocumentOkOut)
-@api_view(['PATCH'])
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PATCH'], request=s.CompanyPolicyPatchIn, responses=s.DocumentOkOut)
+@api_view(['GET', 'PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def policy(request, policy_id):
+    """GET: the resource with its page (an employee only when it is published and addressed to them). PATCH: HR."""
+    if request.method == 'GET':
+        return Response({'policy': services.get_policy(request.user, policy_id)})
+    return Response(services.update_policy(request.user, policy_id, request.data))
+
+
+# ---------------------------------------------------------------- organization resources: the lists (EV-27; HR)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(HR)
-def policy(request, policy_id):
-    return Response(services.update_policy(request.user, policy_id, request.data))
+def resource_lists(request):
+    from . import resources
+    return Response(resources.lists(request.user))
+
+
+@extend_schema(request=dict, responses={201: s.DocumentIdOut})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def resource_list_items(request, kind):
+    from . import resources
+    return _created(resources.create(request.user, kind, request.data))
+
+
+@extend_schema(request=dict, responses=s.DocumentOkOut)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def resource_list_item(request, kind, item_id):
+    from . import resources
+    if request.method == 'DELETE':
+        return Response(resources.delete(request.user, kind, item_id))
+    return Response(resources.update(request.user, kind, item_id, request.data))
 
 
 @extend_schema(responses={(200, 'application/octet-stream'): bytes})

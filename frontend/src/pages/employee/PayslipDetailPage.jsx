@@ -9,7 +9,7 @@ import { amount } from '../../components/pay/PayParts';
 import { fiscalYearOf, groupLines, sumOf, taxSpread } from '../../components/pay/payslip';
 import { PayslipSkeleton } from '../../components/pay/PaySkeleton';
 import { FactCard, LineCard, NetPayCard } from '../../components/pay/Statement';
-import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
+import { bsMonthLabel, fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 
@@ -43,7 +43,7 @@ export default function PayslipDetailPage() {
       </Stack>
     );
 
-  const { payslip: p, lines, tax } = q.data;
+  const { payslip: p, lines, tax, payChanges = [] } = q.data;
   const { earnings, deductions, employer } = groupLines(lines);
   const noteOf = (code) => (p.explain ?? []).find((e) => e.code === code)?.text;
   // The tax page works out this fiscal year's tax for the person signed in, so it explains their payslips of this year.
@@ -141,6 +141,17 @@ export default function PayslipDetailPage() {
           note={`This fiscal year up to and including ${bsMonthLabel(p.bs_year, p.bs_month)}.`}
         />
       </div>
+
+      {payChanges.length ? (
+        <FactCard
+          id="hj-pay-changes"
+          title="Pay changes this month"
+          rows={payChanges.map((c) => ({
+            label: `${c.head}, from ${fmtAd(c.effective)}`,
+            value: `${c.before == null ? '—' : fmtMoney(c.before)} → ${fmtMoney(c.after)}`,
+          }))}
+        />
+      ) : null}
 
       {(p.explain ?? []).length ? (
         <Accordion variant="contained" radius="lg">

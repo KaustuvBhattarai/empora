@@ -207,17 +207,88 @@ class GroupMember(models.Model):
         return f'{self.user_id} in group {self.group_id}'
 
 
+class ResourceCategory(models.Model):
+    """A category of organization resources (Rigo's Organization resources › Categories)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='+')
+    name = models.TextField()
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'resource_category'
+
+    def __str__(self):
+        return str(self.name)
+
+
+class ResourceAccessGroup(models.Model):
+    """Who a resource is for (Rigo's Access groups): rules of a level paired with a department or a job title."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='+')
+    name = models.TextField()
+    rules = models.JSONField(db_default=[])
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'resource_access_group'
+
+    def __str__(self):
+        return str(self.name)
+
+
+class ResourceAckTemplate(models.Model):
+    """The statement an employee acknowledges (Rigo's Acknowledgement templates)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='+')
+    name = models.TextField()
+    body = models.TextField()
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'resource_ack_template'
+
+    def __str__(self):
+        return str(self.name)
+
+
 class CompanyPolicy(models.Model):
+    """An organization resource (EV-27): a file or a page, draft or published, for everyone, branches, departments or
+    an access group."""
     class Audience(models.TextChoices):
         ALL = 'all', 'All'
         BRANCH = 'branch', 'Branch'
         DEPARTMENT = 'department', 'Department'
+        GROUP = 'group', 'Access group'
+
+    class Kind(models.TextChoices):
+        FILE = 'file', 'File'
+        PAGE = 'page', 'Page'
+
+    class Stage(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PUBLISHED = 'published', 'Published'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey(Company, models.DO_NOTHING, related_name='company_policies')
     title = models.TextField()
     description = models.TextField(blank=True, null=True)
-    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='company_policies')
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='company_policies', blank=True, null=True)
+    kind = models.TextField(choices=Kind, db_default='file')
+    body = models.TextField(blank=True, null=True)
+    stage = models.TextField(choices=Stage, db_default='published')
+    category = models.ForeignKey(ResourceCategory, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    access_group = models.ForeignKey(ResourceAccessGroup, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    ack_template = models.ForeignKey(ResourceAckTemplate, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    onboarding = models.BooleanField(db_default=False)
     audience = models.TextField(choices=Audience, db_default='all')
     audience_ids = ArrayField(models.UUIDField(), db_default=[])
     requires_ack = models.BooleanField(db_default=True)
