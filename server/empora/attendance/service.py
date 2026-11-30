@@ -23,6 +23,7 @@ from empora.db.models import AttendanceDay, Employee, OtSlip, PayrollPeriod, Rec
 from empora.shifts import holiday_adjustments
 
 from . import repo
+from .locks import locked_through, reopened_for
 from .repo import latest_days  # noqa: F401 - the queryset of latest day versions, used by other modules
 from .weekly_off import is_weekly_off, roster_cell
 
@@ -134,7 +135,7 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         holiday_adjustments.locked_day(employee['company_id'], employee_id, local_date, replace(day, flags=flags))
         return RecomputeResult(day, latest['version'], False, True)
     # A payroll period whose attendance is locked is frozen even for days that had no row yet.
-    if not latest and _period_locked(employee['company_id'], local_date):
+    if not latest and _period_locked(employee['company_id'], local_date, employee_id):
         return RecomputeResult(day, 0, False, True)
     # Leave flags come from outside the engine (UnpaidLeave, UnpaidDayOff), so they are not in the inputs hash: a change
     # in them alone still writes a new version.
@@ -201,13 +202,15 @@ def list_days(employee_id: str, from_: str, to: str) -> list[dict]:
                 .values(*DAY_FIELDS))
 
 
-def _locked_periods(company_id, local_date):
-    return PayrollPeriod.objects.for_company(company_id).filter(attendance_locked_at__isnull=False, start_ad__lte=local_date,
-                                                                end_ad__gte=local_date)
+def _locked_periods(company_id, local_date, employee_id=None):
+    """Periods whose locked attendance covers the date (up to their cut-off, AT-4); with an employee, not those
+    where that employee's attendance is re-opened."""
+    found = PayrollPeriod.objects.for_company(company_id).filter(locked_through(local_date))
+    return found.exclude(reopened_for(company_id, employee_id)) if employee_id else found
 
 
-def _period_locked(company_id: str, local_date: str) -> bool:
-    return _locked_periods(company_id, local_date).exists()
+def _period_locked(company_id: str, local_date: str, employee_id=None) -> bool:
+    return _locked_periods(company_id, local_date, employee_id).exists()
 
 
 def is_attendance_locked(employee_id: str, local_date: str) -> bool:
@@ -215,7 +218,7 @@ def is_attendance_locked(employee_id: str, local_date: str) -> bool:
     if latest_days().filter(employee_id=employee_id, local_date=local_date, locked_at__isnull=False).exists():
         return True
     company_id = Employee.objects.filter(pk=employee_id).values_list('company_id', flat=True).first()
-    return company_id is not None and _period_locked(company_id, local_date)
+    return company_id is not None and _period_locked(company_id, local_date, employee_id)
 
 
 def dates_for_punch(at_ms: int) -> list[str]:

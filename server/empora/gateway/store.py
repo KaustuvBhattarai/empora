@@ -16,6 +16,7 @@ from django.db.models import BigIntegerField, Case, Exists, F, OuterRef, Q, Subq
 from django.db.models.functions import Now
 from psycopg import errors as psycopg_errors
 
+from empora.attendance.locks import locked_through
 from empora.db.models import (
     AttendanceDay, BiometricTemplate, BranchDeviceUser, ConsentRecord, Device, DeviceCommand, DeviceUserMap, PayrollPeriod,
     PunchEvent, PunchQuarantine, RecomputeQueue,
@@ -401,8 +402,7 @@ def _day_locked(employee_ref, local_date: date):
 
 def _period_locked(company_ref, local_date: date):
     """Exists: payroll has locked the attendance of the company's period that holds the date."""
-    return Exists(PayrollPeriod.objects.filter(company_id=company_ref, attendance_locked_at__isnull=False,
-                                               start_ad__lte=local_date, end_ad__gte=local_date))
+    return Exists(PayrollPeriod.objects.filter(locked_through(local_date), company_id=company_ref))
 
 
 class PostgresStore:
@@ -516,8 +516,7 @@ class PostgresStore:
             return str(row[0]), bool(row[1] or row[2])
         if not device.company_id:
             return None, False
-        locked = self._qs(PayrollPeriod).filter(company_id=device.company_id, attendance_locked_at__isnull=False,
-                                                start_ad__lte=d, end_ad__gte=d).exists()
+        locked = self._qs(PayrollPeriod).filter(locked_through(d), company_id=device.company_id).exists()
         branch = (self._branch_pins(device.id, pin, d).annotate(day_locked=_day_locked(OuterRef('employee_id'), d))
                   .values_list('employee_id', 'day_locked').first())
         if branch:

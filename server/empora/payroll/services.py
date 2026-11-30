@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, salary_history, settlement
+from . import completeness, salary_attendance, salary_history, settlement
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -35,7 +35,7 @@ from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
-from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
+from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, AttendanceGridIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
                           DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
                           LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
                           SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
@@ -821,28 +821,87 @@ def _queued_message(n: int) -> str:
             'within a few minutes; try again after that.')
 
 
-def run_lock_attendance(user: AuthUser, id_: str) -> dict:
-    """Lock the period's attendance. Days of salaried employees that have no record yet, or no shift and the old
-    classification, are calculated first (SEC-C-05): once the period is locked they could never be. Too many to do at
-    once are queued, and the lock waits for them (409)."""
+def run_lock_attendance(user: AuthUser, id_: str, body: dict | None = None) -> dict:
+    """Lock the period's attendance up to its cut-off (RigoHR's "Check for ABS / UPL till", AT-4; none: the period's
+    end). Days of salaried employees that have no record yet, or no shift and the old classification, are calculated
+    first (SEC-C-05): once the period is locked they could never be. Too many to do at once are queued, and the lock
+    waits for them (409). The days after the cut-off are carried to the next run; this run's earlier carried days are
+    recalculated and locked; re-opened employees are locked again."""
     from empora.attendance.service import lock_attendance
     require_payroll(user)
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
+    asked = (body or {}).get('cutoff') if isinstance(body, dict) else None
+    cutoff = salary_attendance.parse_cutoff(p, asked) if asked or not p.get('attendance_cutoff') else p['attendance_cutoff']
+    if p['attendance_locked_at'] and p.get('attendance_cutoff') and asked and cutoff != p['attendance_cutoff']:
+        raise ConflictError('attendance of the period is already locked up to '
+                            f"{p['attendance_cutoff']}; the cut-off can no longer change")
+    salaried = [e for e in svc.active_employees(cid, p, {}) if e['assignment']]
     done = {'recalculated': 0, 'queued': 0, 'failed': 0}
     if not p['attendance_locked_at']:
-        salaried = [e for e in svc.active_employees(cid, p, {}) if e['assignment']]
-        done = completeness.refresh_days(completeness.employment_windows(salaried, p['start_ad'], p['end_ad'],
+        done = completeness.refresh_days(completeness.employment_windows(salaried, p['start_ad'], cutoff,
                                                                          until=completeness.today()), 'payroll_lock')
         if done['queued']:
             raise ConflictError(_queued_message(done['queued']))
     with transaction.atomic():
-        n = lock_attendance(cid, p['start_ad'], p['end_ad'])
-        svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
+        n = lock_attendance(cid, p['start_ad'], cutoff)
+        carried = salary_attendance.carry(cid, p, completeness.employment_windows(salaried, p['start_ad'], p['end_ad']), cutoff)
+        settled = salary_attendance.settle_carries(cid, run, p, [e['id'] for e in salaried])
+        relocked = salary_attendance.relock(cid, run, {**p, 'attendance_cutoff': cutoff})
+        svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()),
+                                                    attendance_cutoff=cutoff)
         audit('lock_attendance', 'payroll_period', actor_id=user.id, row_id=p['id'],
-              after={'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']})
-    return {'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']}
+              after={'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed'], 'cutoff': cutoff,
+                     'carried': carried, 'previousSettled': settled, 'relocked': relocked})
+    return {'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed'], 'cutoff': cutoff,
+            'carried': carried, 'previousSettled': settled}
+
+
+def run_attendance_grid(user: AuthUser, id_: str, query: dict) -> dict:
+    """RigoHR's Salary Attendance (AT-4): the run's employees, one code per day, totals P, Leave, ABS, UPL and DED (the
+    late-arrival penalty days), the days paid and the loss of pay, and Calculated, Locked or Re-opened."""
+    from empora.attendance_tools.services import penalty_unpaid_days
+    from empora.reports.service import placed_in
+    require_payroll(user)
+    cid = _cid(user)
+    q = plain(validate(AttendanceGridIn, query))
+    run = svc.get_run(cid, parse_uuid(id_))
+    p = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    emps = [e for e in svc.active_employees(cid, p, run) if e['assignment']]
+    if q.get('branchId') or q.get('orgUnitId'):
+        keep = {str(i) for i in Employee.objects.for_company(cid).filter(placed_in(cid, q, ref='pk', on=p['end_ad']))
+                .values_list('id', flat=True)}
+        emps = [e for e in emps if str(e['id']) in keep]
+    if q.get('employeeId'):
+        emps = [e for e in emps if str(e['id']) == str(q['employeeId'])]
+    emps.sort(key=lambda e: e['emp_code'])
+    return salary_attendance.grid(cid, run, p, emps,
+                                  penalty_days=lambda eid: penalty_unpaid_days(eid, p['bs_year'], p['bs_month']),
+                                  lop_of=lambda eid, lo, hi: svc._attendance(eid, lo, hi)['lop'])
+
+
+def run_attendance_grid_csv(user: AuthUser, id_: str, query: dict) -> tuple[str, str]:
+    from empora.reports.csv import to_csv
+    g = run_attendance_grid(user, id_, query)
+    cols = [{'key': 'emp_code', 'header': 'Emp code'}, {'key': 'name_en', 'header': 'Name'},
+            *({'key': d, 'header': d} for d in g['days']),
+            *({'key': k, 'header': h} for k, h in (('present', 'P'), ('leave', 'Leave'), ('absent', 'ABS'), ('upl', 'UPL'),
+                                                    ('ded', 'DED'), ('paid_days', 'Paid days'), ('lop_days', 'Loss of pay'),
+                                                    ('status', 'Status')))]
+    rows = [{**r, **{d: (c['code'] + (' (carried)' if c['carried'] else '')) for d, c in r['days'].items()}} for r in g['rows']]
+    return f"salary-attendance-{g['period']['startAd']}.csv", to_csv(cols, rows)
+
+
+def run_reopen_attendance(user: AuthUser, id_: str, employee_id: str, body: dict | None) -> dict:
+    """Re-open one employee's attendance in a run that is not locked (AT-4), with a reason."""
+    require_payroll(user)
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    p = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    reason = (body or {}).get('reason') if isinstance(body, dict) else None
+    return salary_attendance.reopen(cid, run, p, str(parse_uuid(employee_id)), reason if isinstance(reason, str) else '',
+                                    user.id)
 
 
 def run_missing_days(user: AuthUser, id_: str) -> dict:

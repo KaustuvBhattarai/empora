@@ -806,6 +806,12 @@ export const SECTIONS = [
             keywords: ['pay run', 'salary', 'run payroll', 'payslips', 'lock'],
           },
           {
+            path: '/payroll/salary-attendance',
+            label: 'Salary attendance',
+            description: "Each person's days as a pay run pays them: day codes, loss of pay, the cut-off and re-opening.",
+            keywords: ['salary attendance', 'lock attendance', 'cut-off', 'carried days', 're-open', 'loss of pay', 'lop'],
+          },
+          {
             path: '/payroll/assignments',
             label: 'Employee salaries',
             description: 'Who is paid on which salary structure, and how much.',

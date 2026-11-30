@@ -1033,8 +1033,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Attendance",
-                "to": "/attendance/exceptions",
-                "desc": "Finalise each employee's attendance before it goes to payroll.",
+                "to": "/payroll/salary-attendance",
+                "desc": "Each employee's day codes, loss of pay and cut-off for a pay run; re-open one employee.",
                 "keywords": [
                   "salary attendance",
                   "lock attendance"

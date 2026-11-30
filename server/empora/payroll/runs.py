@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, settlement
+from . import completeness, salary_attendance, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -55,6 +55,8 @@ def _period(r: dict) -> dict:
     out['company_id'] = str(out['company_id'])
     out['start_ad'] = iso(out['start_ad'])
     out['end_ad'] = iso(out['end_ad'])
+    if 'attendance_cutoff' in out:
+        out['attendance_cutoff'] = iso(out['attendance_cutoff']) if out['attendance_cutoff'] else None
     return out
 
 
@@ -414,7 +416,7 @@ def preflight(company_id: str, run: dict) -> dict:
                          'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
                          'message': 'Contract labour, contract workers and worker categories not paid through payroll are not in this run'})
 
-    unlocked = days.filter(locked_at__isnull=True).count()
+    unlocked = days.filter(locked_at__isnull=True, local_date__lte=salary_attendance.cutoff_of(p)).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
         blockers.append({'code': 'attendance_not_locked', 'message': 'Attendance for the period is not locked yet', 'count': unlocked})
 
@@ -576,6 +578,15 @@ def blend_segments(segments: list[dict]) -> dict[str, str]:
 
 def _days_between(a: str, b: str) -> int:
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
+
+
+def _dates_after(a: str, b: str) -> list[str]:
+    """The ISO days after `a` up to `b`."""
+    out, d = [], date.fromisoformat(a) + timedelta(days=1)
+    while d <= date.fromisoformat(b):
+        out.append(d.isoformat())
+        d += timedelta(days=1)
+    return out
 
 
 def _add_days(a: str, n: int) -> str:
@@ -862,7 +873,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # so the same days are never paid twice (audit 05 §4.1).
             paid_by = settlement.regular_payslip(company_id, emp['id'], pp['id']) if is_final else None
             carries_salary = run['run_type'] == RunType.REGULAR or (is_final and not paid_by)
-            att = _attendance(emp['id'], from_, to)
+            # A regular run counts loss of pay up to the attendance cut-off; later days are paid as worked and carried
+            # to the next run, which deducts their loss of pay as the previous period's (AT-4).
+            lop_to = min(to, salary_attendance.cutoff_of(pp)) if run['run_type'] == RunType.REGULAR else to
+            att = (_attendance(emp['id'], from_, lop_to) if from_ <= lop_to
+                   else {'lop': D(0), 'unscheduled': 0, 'missing': 0})
+            carried_in = salary_attendance.previous_lop(company_id, run, pp, emp['id']) if carries_salary else None
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
             # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
@@ -870,7 +886,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             unscheduled = att['unscheduled'] if carries_salary else 0
             missing = att['missing'] if carries_salary else 0
             unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
-            lop = D(att['lop'] or 0) + penalty + unscheduled_lop
+            lop = D(att['lop'] or 0) + penalty + unscheduled_lop + (D(carried_in['days']) if carried_in else D(0))
             paid_days = D(employed_days) - lop
             ot_slips = (payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible']), night=night_on)
                         if run['run_type'] in OT_RUNS else [])
@@ -1102,6 +1118,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['encashment'] = balances
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
+            if carried_in or lop_to < to:
+                # RigoHR's ABS/LWP "PM": the previous period's carried days deducted here, and this period's days after
+                # the cut-off, paid as worked and carried to the next run.
+                snapshot['carry'] = {'cutoff': lop_to, 'carriedOut': _dates_after(lop_to, to),
+                                     **({'previousLopDays': to_fixed(D(carried_in['days']), 2), 'previousDates': carried_in['dates']}
+                                        if carried_in else {})}
+                if carried_in and D(carried_in['days']) > 0:
+                    result['explain'] = [*result['explain'], {
+                        'code': 'LOP_PREV', 'text': f"loss of pay of {to_fixed(D(carried_in['days']), 2)} days carried from "
+                                                    f"the previous period ({', '.join(carried_in['dates'])})"}]
             if unscheduled or missing:
                 snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
                                     'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}
@@ -1520,8 +1546,10 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
                  .filter(employee_id__in=[as_uuid(i) for i in only], local_date__range=(pp['start_ad'], pp['end_ad']), locked_at__isnull=True)
                  .update(locked_at=Now()))
         else:
-            n = lock_attendance(company_id, p['start_ad'], p['end_ad'])
+            n = lock_attendance(company_id, p['start_ad'], salary_attendance.cutoff_of(p))
             periods(company_id).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
+        salary_attendance.relock(company_id, run, p)
+        salary_attendance.mark_settled(company_id, run_id)
         posted = _post_overtime(run, pp)
         installments = []
         for sl_id, snapshot in Payslip.objects.filter(run_id=run_id).values_list('id', 'inputs_snapshot'):

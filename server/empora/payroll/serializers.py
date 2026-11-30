@@ -156,6 +156,14 @@ class StructurePatchIn(serializers.Serializer):
     nameNe = text(max=120, required=False, null=True)
 
 
+class AttendanceGridIn(serializers.Serializer):
+    """Salary attendance (AT-4): branch, department (with the units below it) and employee."""
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
+
+
 class EmployeeQueryIn(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
 

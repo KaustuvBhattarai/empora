@@ -24,6 +24,7 @@ from django.db.models import (BooleanField, Count, Exists, ExpressionWrapper, F,
                               QuerySet, Subquery, TextField, Value)
 from django.db.models.functions import Cast, Coalesce, Now
 
+from empora.attendance.locks import locked_through
 from empora.attendance.service import enqueue_recompute, is_attendance_locked, recompute_day, recompute_queued_for
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of, has_module, has_role
@@ -649,8 +650,7 @@ def _accept_one(user: AuthUser, cid: str, qid: str, note: str | None) -> dict:
     day = q.local_date.isoformat()
     emp = _current_employee(cid, q)
     locked = (is_attendance_locked(emp, day) if emp else
-              PayrollPeriod.objects.for_company(cid).filter(attendance_locked_at__isnull=False, start_ad__lte=q.local_date,
-                                                            end_ad__gte=q.local_date).exists())
+              PayrollPeriod.objects.for_company(cid).filter(locked_through(q.local_date)).exists())
     if locked:
         raise ConflictError(f'attendance for {day} is locked by payroll: unlock it before accepting this punch, or '
                             'reject it')

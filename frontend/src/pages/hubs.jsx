@@ -31,6 +31,7 @@ const OptimumCitPage = lazy(() => import('./payroll/compliance/OptimumCitPage'))
 const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalancesPage'));
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
+const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
@@ -202,6 +203,7 @@ export function PayrollHub() {
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
+        { path: '/payroll/salary-attendance', element: <SalaryAttendancePage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', element: <RulesPage /> },
       ]}

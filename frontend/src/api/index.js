@@ -271,7 +271,11 @@ export const payroll = {
   bonusRun: (b) => post('/payroll/runs/bonus', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
-  lockAttendance: (id) => post(`/payroll/runs/${id}/lock-attendance`),
+  // cutoff: RigoHR's "Check for ABS / UPL till" (AT-4); without it the whole period locks.
+  lockAttendance: (id, cutoff) => post(`/payroll/runs/${id}/lock-attendance`, cutoff ? { cutoff } : undefined),
+  attendanceGrid: (id, q) => get(`/payroll/runs/${id}/attendance-grid`, q),
+  attendanceGridCsv: (id) => download(`/payroll/runs/${id}/attendance-grid?format=csv`, `salary-attendance-${id}.csv`),
+  reopenAttendance: (id, employeeId, reason) => post(`/payroll/runs/${id}/attendance/${employeeId}/reopen`, { reason }),
   missingDays: (id) => post(`/payroll/runs/${id}/missing-days`),
   inputs: (id) => get(`/payroll/runs/${id}/inputs`),
   addInputs: (id, inputs) => post(`/payroll/runs/${id}/inputs`, { inputs }),

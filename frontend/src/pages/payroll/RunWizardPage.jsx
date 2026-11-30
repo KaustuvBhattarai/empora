@@ -43,6 +43,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
+import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
@@ -279,6 +280,8 @@ export default function RunWizardPage() {
   const [editAmt, setEditAmt] = useState('');
   const [editNote, setEditNote] = useState('');
   const [removing, setRemoving] = useState(null);
+  // RigoHR's "Check for ABS / UPL till" (AT-4): attendance is locked up to this day; later days are carried.
+  const [cutoff, setCutoff] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
   const run = q.data?.run;
   const period = q.data?.period;
@@ -372,9 +375,9 @@ export default function RunWizardPage() {
   const lockAttendance = async () => {
     setBusy('lock');
     try {
-      const r = await payApi.lockAttendance(id);
+      const r = await payApi.lockAttendance(id, cutoff && cutoff !== period.end_ad ? cutoff : undefined);
       toast.ok(
-        `Attendance locked for the period.${r.calculatedFirst ? ` ${r.calculatedFirst} ${r.calculatedFirst === 1 ? 'day' : 'days'} without an up-to-date record were calculated first.` : ''}`,
+        `Attendance locked ${r.carried ? `up to ${fmtAd(r.cutoff)}; ${r.carried} later days are carried to the next run` : 'for the period'}.${r.calculatedFirst ? ` ${r.calculatedFirst} ${r.calculatedFirst === 1 ? 'day' : 'days'} without an up-to-date record were calculated first.` : ''}`,
       );
       await q.reload();
     } catch (e) {
@@ -474,12 +477,27 @@ export default function RunWizardPage() {
                     <IconLock {...ICON} color="var(--hj-ok)" />
                     <Text size="sm" c="dimmed">
                       Attendance locked {fmtAd(period.attendance_locked_at.slice(0, 10))}
+                      {period.attendance_cutoff && period.attendance_cutoff < period.end_ad
+                        ? ` up to ${fmtAd(period.attendance_cutoff)}`
+                        : ''}
                     </Text>
                   </Group>
                 ) : isHr ? (
-                  <Button variant="default" leftSection={<IconLock {...ICON} />} loading={busy === 'lock'} onClick={lockAttendance}>
-                    Lock attendance
-                  </Button>
+                  <Group gap="xs" align="flex-end">
+                    <DateField
+                      size="xs"
+                      aria-label="Check for absence and unpaid leave until"
+                      placeholder="Check until"
+                      value={cutoff ?? period.end_ad}
+                      onChange={(v) => setCutoff(v || null)}
+                      minDate={period.start_ad}
+                      maxDate={period.end_ad}
+                      w={150}
+                    />
+                    <Button variant="default" leftSection={<IconLock {...ICON} />} loading={busy === 'lock'} onClick={lockAttendance}>
+                      Lock attendance
+                    </Button>
+                  </Group>
                 ) : (
                   <Group gap={6}>
                     <IconLockOpen {...ICON} color="var(--hj-warn)" />
@@ -495,6 +513,9 @@ export default function RunWizardPage() {
                   onClick={() => act('pf', async () => setPf(await payApi.preflight(id)), 'Pre-flight checks complete.')}
                 >
                   {pf ? 'Run checks again' : 'Run checks'}
+                </Button>
+                <Button component={Link} to={`/payroll/salary-attendance?run=${id}`} variant="subtle">
+                  Salary attendance
                 </Button>
               </Group>
             }
