@@ -1,0 +1,158 @@
+/**
+ * Payroll reports as Rigo lays them out for HKU (docs/rigo-parity/09-payroll-reports.md PR-11): the report catalogue in
+ * Rigo's three groups and names, and the shared filters every report takes (period, branch, department, level, status,
+ * bank, unit, employee group, employee). The filters live in the page's URL, so moving between reports keeps them.
+ */
+
+export const GROUPS = ['Monthly Pay Reports', 'Analytics and Summary', 'Annual Pay Reports', 'Letters'];
+
+/**
+ * Each report: `key` is its address (/payroll/reports#key), `uses` the filters its bar shows:
+ *   month     a processed pay month         fy         a fiscal year with locked payslips
+ *   placement unit, branch, department, level, status and bank
+ *   group     All, Active or Retired        employee   one employee
+ */
+export const REPORTS = [
+  {
+    key: 'tax-deposit',
+    group: 'Monthly Pay Reports',
+    title: 'Tax Deposit Report',
+    desc: 'The TDS and SST sheets of a month in the IRD e-TDS layout, ready to upload.',
+    keywords: ['tds', 'sst', 'e-tds'],
+    uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'retirement-funds',
+    group: 'Monthly Pay Reports',
+    title: 'Retirement Fund Deposit',
+    desc: 'SSF, provident fund, CIT and other fund contributions of a month, each in its portal layout.',
+    keywords: ['ssf', 'cit', 'provident fund'],
+    uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'pay-variance',
+    group: 'Analytics and Summary',
+    title: 'Pay Variance',
+    desc: "Each person's net pay against the previous month's, biggest changes first, with the likely reasons.",
+    keywords: ['variance', 'change'],
+    uses: ['placement', 'group', 'employee'],
+  },
+  {
+    key: 'backdated-changes',
+    group: 'Analytics and Summary',
+    title: 'Pay Grouping and Backdated Changes',
+    desc: 'Payslips locked before a transfer or designation change that takes effect in their month, with both placements.',
+    keywords: ['backdated', 'transfer'],
+    uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'annual-tax',
+    group: 'Annual Pay Reports',
+    title: 'Annual Tax Calculation',
+    desc: "Each employee's income, deductions, slabs, tax liability and the tax deducted for a fiscal year.",
+    keywords: ['annual tax', 'excess tds'],
+    uses: ['fy', 'placement', 'employee'],
+  },
+  {
+    key: 'leave-liability',
+    group: 'Annual Pay Reports',
+    title: 'Leave – Estimated Liability',
+    desc: 'What unused encashable leave would cost if paid out on a date.',
+    keywords: ['leave liability', 'encashment'],
+    uses: ['placement', 'group', 'employee'],
+  },
+  {
+    key: 'certificates',
+    group: 'Letters',
+    title: 'Tax and Salary Certificate Letters',
+    desc: 'A tax certificate or a salary certificate for one employee, ready to print.',
+    keywords: ['certificate', 'tax certificate', 'salary certificate'],
+    uses: [],
+  },
+];
+
+export const reportByKey = (key) => REPORTS.find((r) => r.key === key) ?? null;
+
+/** The filter defaults kept in the URL (an empty value is "all"). */
+export const FILTER_DEFAULTS = {
+  month: '',
+  fy: '',
+  branchId: '',
+  orgUnitId: '',
+  jobLevel: '',
+  workerCategoryId: '',
+  bank: '',
+  businessUnit: '',
+  population: 'all',
+  employeeId: '',
+};
+
+/** `{ year, month }` of a "2083-5" month value, or null. */
+export function parseMonth(value) {
+  const m = /^(\d{4})-(\d{1,2})$/.exec(value ?? '');
+  return m ? { year: Number(m[1]), month: Number(m[2]) } : null;
+}
+
+export const monthValue = (year, month) => `${year}-${month}`;
+
+/** The pay months that have locked payslips, newest first, as select options. */
+export function monthOptions(periods) {
+  return (periods?.months ?? []).map((m) => ({ value: monthValue(m.bsYear, m.bsMonth), label: m.label }));
+}
+
+/** The fiscal years that have locked payslips, as select options. */
+export function fyOptions(periods) {
+  return (periods?.fiscalYears ?? []).map((y) => ({ value: String(y.start), label: y.label }));
+}
+
+/** The month a report shows: the one chosen if it was processed, else the latest locked month (null when none). */
+export function pickMonth(chosen, periods) {
+  const opts = monthOptions(periods);
+  if (opts.some((o) => o.value === chosen)) return parseMonth(chosen);
+  const l = periods?.latest;
+  return l ? { year: l.bsYear, month: l.bsMonth } : null;
+}
+
+/** The fiscal year a report shows: the one chosen if it has payroll, else the newest that does (null when none). */
+export function pickFy(chosen, periods) {
+  const opts = fyOptions(periods);
+  if (opts.some((o) => o.value === chosen)) return Number(chosen);
+  return opts.length ? Number(opts[0].value) : null;
+}
+
+/** The locked runs of a month, newest data first as the API lists them. */
+export function runsOf(periods, month) {
+  if (!month) return [];
+  return periods?.months?.find((m) => m.bsYear === month.year && m.bsMonth === month.month)?.runs ?? [];
+}
+
+const SHARED = ['branchId', 'orgUnitId', 'jobLevel', 'workerCategoryId', 'bank', 'businessUnit', 'employeeId'];
+
+/** The query parameters of the shared filters a report uses (empty and "all" values left out). */
+export function reportQuery(filters, uses) {
+  const out = {};
+  if (uses.includes('placement') || uses.includes('employee')) {
+    for (const k of SHARED) {
+      if (k === 'employeeId' ? !uses.includes('employee') : !uses.includes('placement')) continue;
+      if (filters[k]) out[k] = filters[k];
+    }
+  }
+  if (uses.includes('group') && filters.population && filters.population !== 'all') out.population = filters.population;
+  return out;
+}
+
+/** How many of a report's own filters narrow it (for the "Clear filters" action). */
+export function activeFilterCount(filters, uses) {
+  return Object.keys(reportQuery(filters, uses)).length;
+}
+
+/** Reports matching a search, in catalogue order. */
+export function searchReports(needle) {
+  const n = (needle ?? '').trim().toLowerCase();
+  if (!n) return REPORTS;
+  return REPORTS.filter((r) => `${r.title} ${r.desc} ${r.group} ${r.keywords.join(' ')}`.toLowerCase().includes(n));
+}
+
+/** Money columns of a report table (right-aligned, totalled). */
+export const MONEY_KEYS =
+  /^(gross|taxable|sst|incomeTax|tds|SSF_EE|SSF_ER|PF_EE|PF_ER|GRATUITY|CIT|ssfTotal|pfTotal|retirementEmployee|retirementEmployer|taxableAfterDeductions|annualTax|balance|previousNet|net|difference|dailyRate|amount|paymentAmount|tdsAmount|basic|additional|cit|employee|employer|gratuity)$/;
