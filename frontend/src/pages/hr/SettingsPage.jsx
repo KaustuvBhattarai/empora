@@ -27,6 +27,7 @@ import { SecurityPolicySettings } from '../../components/SecurityPolicySettings'
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { TaxOnPaymentSettings } from './TaxOnPaymentSettings';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TimeTrackingSettings } from '../time/TimeSettings';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
@@ -627,18 +628,19 @@ export default function SettingsPage() {
                 },
                 {
                   key: 'hourlyDivisor',
-                  label: 'Hourly divisor for overtime',
+                  label: 'Hours in a month for OT calculation',
                   type: 'number',
-                  hint: 'Default 208 (26 × 8); 240 is also common.',
+                  hint: 'The overtime hourly rate is basic ÷ these hours. Default 208 (26 × 8); up to 504. A basic of 30,000 gives 144.23 an hour at 208 and 59.52 at 504.',
                 },
                 { key: 'payDay', label: 'Pay day', type: 'number', hint: 'Day of the Nepali month salaries are paid.' },
                 {
                   key: 'rounding',
-                  label: 'Rounding',
+                  label: 'Round off salary calculation to whole numbers',
                   type: 'select',
+                  hint: 'On: net pay, tax and contributions to the nearest rupee. Off: exact to the paisa.',
                   options: [
-                    { value: 'half_up_rupee', label: 'Nearest rupee' },
-                    { value: 'paisa', label: 'Exact to the paisa' },
+                    { value: 'half_up_rupee', label: 'On' },
+                    { value: 'paisa', label: 'Off' },
                   ],
                 },
                 {
@@ -708,6 +710,7 @@ export default function SettingsPage() {
               ]}
             />
           ) : null}
+          <TaxOnPaymentSettings />
         </Tabs.Panel>
         <Tabs.Panel value="time" pt="lg">
           <TimeTrackingSettings />

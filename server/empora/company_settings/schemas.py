@@ -65,8 +65,12 @@ class LeavePolicyIn(serializers.Serializer):
 
 class PayrollPolicyIn(serializers.Serializer):
     prorationBasis = serializers.ChoiceField(('bs_calendar_days', 'fixed_30', '26_day'), default='bs_calendar_days')
-    hourlyDivisor = _int(min_value=150, max_value=260, default=208)
+    # Hours in a month for the overtime rate (basic ÷ divisor). 208 (26 × 8) by default; Rigo's 'Hours in a Month - for
+    # OT Calculation' is 504 at HKU, so up to 504 can be saved.
+    hourlyDivisor = _int(min_value=150, max_value=504, default=208)
     payDay = _int(min_value=1, max_value=32, default=25)
+    # Rigo's 'Round off salary calculation to whole numbers': on ('half_up_rupee', the net and statutory lines to the
+    # rupee) or off ('paisa', exact; HKU's setting).
     rounding = serializers.ChoiceField(('half_up_rupee', 'paisa'), default='half_up_rupee')
     # Four-eyes (SEC-A-04): on unless an administrator switches it off with a reason (core/safeguards.py).
     separateApprover = JsonBool(default=True)
