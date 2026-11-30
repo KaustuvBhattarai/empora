@@ -193,14 +193,15 @@ def test_letter_and_request_row_types(a):
     rows = a.sita.get('/documents/letters').json()['letters']
     row = next(x for x in rows if x['id'] == lid)
     assert set(row) == {'id', 'employee_id', 'emp_code', 'name_en', 'template_code', 'ref_no', 'subject',
-                        'visible_to_employee', 'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name'}
+                        'visible_to_employee', 'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name',
+                        'career_event_id'}    # the event an event letter is for (EV-17)
     assert TS.match(row['issued_at']) and row['voided_at'] is None and row['request_id'] is None
     assert row['ref_no'] == r.json()['refNo'] and row['template_code'] == 'confirmation'
     a.hr.post(f'/documents/letters/{lid}/void', {'reason': 'typo in date'})
     hr_row = next(x for x in a.hr.get('/documents/letters', {'employeeId': a.w.sita_id}).json()['letters'] if x['id'] == lid)
     assert TS.match(hr_row['voided_at']) and hr_row['void_reason'] == 'typo in date'
     # HR's register search (?q=) and limit.
-    assert a.hr.get('/documents/letters', {'q': 'zzz-no-match'}).json() == {'letters': []}
+    assert a.hr.get('/documents/letters', {'q': 'zzz-no-match'}).json()['letters'] == []
     assert len(a.hr.get('/documents/letters', {'limit': 1}).json()['letters']) == 1
 
     sal = next(t['id'] for t in a.sita.get('/documents/templates').json()['templates'] if t['code'] == 'salary_certificate')

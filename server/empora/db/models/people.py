@@ -74,6 +74,9 @@ class CareerEvent(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     # RigoHR's event document (EV-9): the letter or order behind the event.
     file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='career_events', blank=True, null=True)
+    # The event letter queue (EV-17): when HR generated the event's letter or marked the event processed.
+    letter_processed_at = models.DateTimeField(blank=True, null=True)
+    letter_processed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_events_as_letter_processed_by', db_column='letter_processed_by', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

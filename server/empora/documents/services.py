@@ -888,13 +888,18 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
         row = IssuedLetter.objects.create(
             company_id=company_id, employee_id=b['employeeId'], template_id=tpl['id'], template_code=tpl['code'],
             ref_no=ref_no, subject=letter['subject'], html=letter['html'], visible_to_employee=visible,
-            request_id=request_id, issued_by_id=user.id)
+            request_id=request_id, issued_by_id=user.id, career_event_id=event_id)
         letter_id = str(row.id)
+        if event_id:
+            # The event's letter is generated: the event leaves the queue's Not processed list (EV-17).
+            CareerEvent.objects.for_company(company_id).filter(pk=event_id, letter_processed_at__isnull=True).update(
+                letter_processed_at=Now(), letter_processed_by_id=user.id)
         if request_id:
             _requests(company_id).filter(pk=request_id).update(
                 status=ReqStatus.ISSUED, issued_letter_id=letter_id, decided_at=Coalesce('decided_at', Now()))
         audit('issue', 'issued_letter', actor_id=user.id, row_id=letter_id,
-              after={'employeeId': b['employeeId'], 'template': tpl['code'], 'refNo': ref_no, 'requestId': request_id})
+              after={'employeeId': b['employeeId'], 'template': tpl['code'], 'refNo': ref_no, 'requestId': request_id,
+                     **({'eventId': event_id} if event_id else {})})
         if visible:
             notify(company_id=company_id, user_id=user_id_for_employee(b['employeeId']), employee_id=b['employeeId'],
                    template='letter.issued', title=f"{letter['subject']} issued",
@@ -904,7 +909,33 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
 
 
 LETTER_FIELDS = ('id', 'employee_id', 'template_code', 'ref_no', 'subject', 'visible_to_employee', 'request_id',
-                 'issued_at', 'voided_at', 'void_reason')
+                 'issued_at', 'voided_at', 'void_reason', 'career_event_id')
+
+
+def _log_filters(qs, q: dict, company_id: str):
+    """RigoHR's Letter Generation History filters (EV-17): issued from / to (Nepal days), the event kind, the template,
+    event letters or other letters, and who issued them."""
+    from empora.core.clock import NPT
+    if q.get('from'):
+        qs = qs.filter(issued_at__gte=datetime.combine(date.fromisoformat(q['from']), datetime.min.time(), NPT))
+    if q.get('to'):
+        qs = qs.filter(issued_at__lt=datetime.combine(date.fromisoformat(q['to']) + timedelta(days=1), datetime.min.time(), NPT))
+    if q.get('kind'):
+        qs = qs.filter(Q(career_event__kind=q['kind']) | Q(career_event__isnull=True, template__career_kind=q['kind']))
+    if q.get('templateId'):
+        qs = qs.filter(template_id=q['templateId'])
+    if q.get('type'):
+        qs = qs.filter(career_event__isnull=q['type'] == 'other')
+    if q.get('issuedBy'):
+        qs = qs.filter(issued_by_id=q['issuedBy'])
+    return qs
+
+
+def letter_issuers(company_id: str) -> list[dict]:
+    """The people who have issued the company's letters (the log's Issued by filter)."""
+    rs = (_letters(company_id).filter(issued_by__isnull=False).values('issued_by_id', name=F('issued_by__name'))
+          .distinct().order_by('name'))
+    return [{'id': str(r['issued_by_id']), 'name': r['name']} for r in rs]
 
 
 def list_letters(user: AuthUser, query: dict | None = None) -> list[dict]:
@@ -920,6 +951,7 @@ def list_letters(user: AuthUser, query: dict | None = None) -> list[dict]:
     if not hr:
         qs = qs.filter(visible_to_employee=True, voided_at__isnull=True)
     qs = LetterFilter({'employeeId': employee_id, 'q': q.get('q')}, queryset=qs).qs
+    qs = _log_filters(qs, q, company_id)
     qs = (qs.order_by('-issued_at', '-id')
           .values(*LETTER_FIELDS, emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
                   issued_by_name=F('issued_by__name'))[:q['limit']])

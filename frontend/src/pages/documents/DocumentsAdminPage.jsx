@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { settings as settingsApi } from '../../api';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
+import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -39,6 +40,7 @@ import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ExpiryText } from './EmployeeDocuments';
+import { EventLettersPanel } from './EventLetters';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
 import { CustomPlaceholdersCard, InputsTable, PageFields, PlaceholderPanel } from './TemplateParts';
 
@@ -326,9 +328,34 @@ function ReviewSection() {
 }
 
 // ---------------------------------------------------------------- letters register
+const LETTER_TYPES = [
+  { value: 'event', label: 'Event letters' },
+  { value: 'other', label: 'Other letters' },
+];
+
+/** Letters: the log of issued letters (RigoHR's Letter Generation History) and the event letter queue (EV-17). */
 function LettersSection() {
-  // The search is in the URL (`search`), written a moment after typing stops.
-  const [f, setFilters] = useUrlFilters({ search: '' });
+  const [f, setFilters] = useUrlFilters({ view: 'issued' });
+  return (
+    <Stack gap="md">
+      <ScrollArea type="never">
+        <SegmentedControl
+          value={f.view === 'events' ? 'events' : 'issued'}
+          onChange={(v) => setFilters({ view: v })}
+          data={[
+            { value: 'issued', label: 'Issued letters' },
+            { value: 'events', label: 'Event letters' },
+          ]}
+        />
+      </ScrollArea>
+      {f.view === 'events' ? <EventLettersPanel /> : <IssuedLetters />}
+    </Stack>
+  );
+}
+
+function IssuedLetters() {
+  // The search is in the URL (`search`), written a moment after typing stops; so are the filters.
+  const [f, setFilters] = useUrlFilters({ search: '', from: '', to: '', type: '', kind: '', templateId: '', issuedBy: '' });
   const [search, setSearch] = useState(f.search);
   const term = f.search.trim();
   useEffect(() => {
@@ -337,7 +364,10 @@ function LettersSection() {
     }, 300);
     return () => clearTimeout(t);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
-  const q = useQuery(() => docsApi.letters(term ? { q: term } : {}), [term]);
+  const query = { q: term, from: f.from, to: f.to, type: f.type, kind: f.kind, templateId: f.templateId, issuedBy: f.issuedBy };
+  const key = JSON.stringify(query);
+  const q = useQuery(() => docsApi.letters(query), [key]);
+  const tpls = useQuery(() => docsApi.templates(), []);
   const [issuing, setIssuing] = useState(false);
   return (
     <Stack gap="md">
@@ -355,6 +385,48 @@ function LettersSection() {
         <Button leftSection={<IconFilePlus {...ICON} />} onClick={() => setIssuing(true)}>
           Issue a letter
         </Button>
+      </Group>
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <DateField label="Issued from" value={f.from || null} onChange={(v) => setFilters({ from: v ?? '' })} w={170} />
+        <DateField label="To" value={f.to || null} onChange={(v) => setFilters({ to: v ?? '' })} w={170} />
+        <Select
+          label="Type"
+          placeholder="All letters"
+          clearable
+          w={160}
+          data={LETTER_TYPES}
+          value={f.type || null}
+          onChange={(v) => setFilters({ type: v ?? '' })}
+        />
+        <Select
+          label="Event"
+          placeholder="All events"
+          clearable
+          w={190}
+          data={EVENT_KINDS}
+          value={f.kind || null}
+          onChange={(v) => setFilters({ kind: v ?? '' })}
+        />
+        <Select
+          label="Template"
+          placeholder="All templates"
+          clearable
+          searchable
+          w={200}
+          data={(tpls.data?.templates ?? []).map((t) => ({ value: t.id, label: t.name }))}
+          value={f.templateId || null}
+          onChange={(v) => setFilters({ templateId: v ?? '' })}
+        />
+        <Select
+          label="Issued by"
+          placeholder="Anyone"
+          clearable
+          searchable
+          w={180}
+          data={(q.data?.issuers ?? []).map((u) => ({ value: u.id, label: u.name }))}
+          value={f.issuedBy || null}
+          onChange={(v) => setFilters({ issuedBy: v ?? '' })}
+        />
       </Group>
       <LetterTable
         letters={q.data?.letters ?? []}

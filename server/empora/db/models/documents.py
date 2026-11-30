@@ -63,6 +63,8 @@ class IssuedLetter(models.Model):
     voided_at = models.DateTimeField(blank=True, null=True)
     voided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='issued_letters_as_voided_by', db_column='voided_by', blank=True, null=True)
     void_reason = models.TextField(blank=True, null=True)
+    # The career event an event letter was issued for (EV-17).
+    career_event = models.ForeignKey('empora.CareerEvent', models.DO_NOTHING, related_name='issued_letters', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

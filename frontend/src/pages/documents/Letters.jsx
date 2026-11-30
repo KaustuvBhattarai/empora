@@ -321,6 +321,7 @@ export function LetterTable({ letters, loading, error, hr, showEmployee, onChang
             ),
           },
           { key: 'date', header: 'Issued', render: (l) => <Text size="sm">{fmtDate(nptDateOf(l.issued_at))}</Text> },
+          ...(hr ? [{ key: 'by', header: 'Issued by', render: (l) => <Text size="sm">{l.issued_by_name ?? '—'}</Text> }] : []),
           {
             key: 'act',
             header: '',

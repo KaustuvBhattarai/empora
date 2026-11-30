@@ -228,6 +228,45 @@ class LettersQuery(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
     q = _text(80, required=False, trim_whitespace=False)
     limit = serializers.IntegerField(min_value=1, max_value=500, default=200)
+    # RigoHR's Letter Generation History filters (EV-17): issued between two days, the event kind, the template, event
+    # letters or other letters, and who issued them.
+    to = IsoDateField(required=False)
+    kind = serializers.ChoiceField(CareerEvent.Kind.values, required=False)
+    templateId = serializers.UUIDField(required=False)
+    type = serializers.ChoiceField(('event', 'other'), required=False)
+    issuedBy = serializers.UUIDField(required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)    # a Python keyword
+        return fields
+
+
+class EventLettersQuery(serializers.Serializer):
+    """The event letter queue (EV-17): Not processed (pending), Processed or all, filtered like the events register."""
+    state = serializers.ChoiceField(('pending', 'processed', 'all'), default='pending')
+    kind = serializers.ChoiceField(CareerEvent.Kind.values, required=False)
+    to = IsoDateField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    q = _text(80, required=False)
+    limit = serializers.IntegerField(min_value=1, max_value=500, default=500)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)
+        return fields
+
+
+class EventLetterIssueIn(serializers.Serializer):
+    inputs = serializers.DictField(child=serializers.CharField(max_length=2000, allow_blank=True), required=False)
+    visibleToEmployee = serializers.BooleanField(required=False)
+    allowMissing = serializers.BooleanField(default=False)
+
+
+class MarkProcessedIn(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
 
 
 class LetterVoidIn(serializers.Serializer):
