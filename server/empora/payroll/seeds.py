@@ -121,14 +121,19 @@ def seed_payroll_defaults(company_id: str) -> dict[str, int]:
     'seed'. A version that already exists for the same rule and start date is left as it is (approved or not)."""
     rules = 0
     for r in RULES:
-        _, created = RuleVersion.objects.get_or_create(
-            rule_key=r['key'], jurisdiction='NP', valid_from_ad=r['fromAd'],
-            defaults={'valid_to_ad': r['toAd'], 'valid_from_bs': r['fromBs'], 'valid_to_bs': r['toBs'], 'value': r['value'],
-                      'source_url': r['source'], 'note': r.get('note'), 'approved_at': Now(),
-                      'approval_source': RuleVersion.ApprovalSource.SEED, 'approval_note': 'Shipped with the release'})
-        rules += created
+        # A proposal waiting for approval can share the rule and start date with the shipped version, so there may be
+        # two rows: any row for that rule and date means it is there.
+        if RuleVersion.objects.filter(rule_key=r['key'], jurisdiction='NP', valid_from_ad=r['fromAd']).exists():
+            continue
+        RuleVersion.objects.create(
+            rule_key=r['key'], jurisdiction='NP', valid_from_ad=r['fromAd'], valid_to_ad=r['toAd'], valid_from_bs=r['fromBs'],
+            valid_to_bs=r['toBs'], value=r['value'], source_url=r['source'], note=r.get('note'), approved_at=Now(),
+            approval_source=RuleVersion.ApprovalSource.SEED, approval_note='Shipped with the release')
+        rules += 1
     have = set(SalaryComponent.objects.for_company(company_id).values_list('code', flat=True))
-    missing = [component_row(company_id, c) for c in (*DEFAULT_COMPONENTS, SST_COMPONENT) if c['code'] not in have]
+    # SST as its own deduction comes with a new company; a company that already has heads opts in (/payroll/sst-split).
+    defaults = (*DEFAULT_COMPONENTS, SST_COMPONENT) if not have else DEFAULT_COMPONENTS
+    missing = [component_row(company_id, c) for c in defaults if c['code'] not in have]
     SalaryComponent.objects.bulk_create(missing, ignore_conflicts=True)
     structures = 0
     with transaction.atomic():

@@ -3,6 +3,7 @@ showing published pay only, tax savings through the approval workflow, proofs, t
 from __future__ import annotations
 
 import base64
+import json
 
 import pytest
 
@@ -162,6 +163,24 @@ def test_payroll_seeder_is_idempotent(demo):
     again = seed_payroll_defaults(demo['company_id'])
     assert again == {'rules': 0, 'components': 0, 'structures': 0}
     assert one("SELECT count(*)::int AS n FROM salary_component WHERE company_id = %s AND statutory", [demo['company_id']])['n'] == 7   # with SST (PR-2)
+
+
+def test_payroll_seeder_runs_beside_a_pending_proposal_for_the_same_rule_and_date(demo):
+    """A proposal waiting for approval may share the rule and start date with the shipped version; seeding again at
+    start-up must not fail on the two rows, and must not add a third."""
+    v = one("""SELECT rule_key, valid_from_ad, valid_from_bs, value FROM rule_version WHERE jurisdiction = 'NP' AND approved_at IS NOT NULL
+               ORDER BY valid_from_ad DESC LIMIT 1""")
+    execute("""INSERT INTO rule_version (rule_key, jurisdiction, valid_from_ad, valid_from_bs, value)
+               VALUES (%s, 'NP', %s, %s, %s::jsonb)""", [v['rule_key'], v['valid_from_ad'], v['valid_from_bs'], json.dumps(v['value'])])
+    before = one("SELECT count(*)::int AS n FROM rule_version", [])['n']
+    assert seed_payroll_defaults(demo['company_id'])['rules'] == 0
+    assert one("SELECT count(*)::int AS n FROM rule_version", [])['n'] == before
+
+
+def test_payroll_seeder_leaves_an_existing_company_without_sst_as_its_own_head(demo):
+    execute("DELETE FROM salary_component WHERE company_id = %s AND code = 'SST'", [demo['company_id']])
+    seed_payroll_defaults(demo['company_id'])
+    assert one("SELECT count(*)::int AS n FROM salary_component WHERE company_id = %s AND code = 'SST'", [demo['company_id']])['n'] == 0
 
 
 def test_compliance_functions_refuse_people_outside_payroll(s):
