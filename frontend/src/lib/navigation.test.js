@@ -159,8 +159,14 @@ describe('visibleNav per role', () => {
 
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
-    expect(p.payroll).toHaveLength(9); // includes Employees without a shift (SEC-C-05) and labour cost by cost centre
-    expect(p['payroll-setup']).toEqual(['/payroll/structures', '/payroll/allowances', '/payroll/opening-balances', '/payroll/rules']);
+    expect(p.payroll).toHaveLength(10); // includes Employees without a shift (SEC-C-05), labour cost by cost centre, the salary journal
+    expect(p['payroll-setup']).toEqual([
+      '/payroll/structures',
+      '/payroll/allowances',
+      '/payroll/opening-balances',
+      '/payroll/rules',
+      '/payroll/accounting',
+    ]);
     expect(p.employees).toBeUndefined();
     expect(p.attendance).toBeUndefined();
 

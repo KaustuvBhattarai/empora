@@ -42,6 +42,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
+import { ledger as ledgerApi } from '../../api/ledger';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -921,6 +922,19 @@ export default function RunWizardPage() {
                   onClick={() => payApi.ssfSheet(id).catch((e) => toast.err(e))}
                 >
                   SSF sheet
+                </Button>
+                <Button
+                  variant="default"
+                  leftSection={<IconDownload {...ICON} />}
+                  disabled={!locked}
+                  title="The salary journal of this run, by the voucher setting"
+                  onClick={() =>
+                    ledgerApi
+                      .runVoucherCsv(id, `salary-journal-${period.bs_year}-${String(period.bs_month).padStart(2, '0')}.csv`)
+                      .catch((e) => toast.err(e))
+                  }
+                >
+                  Voucher
                 </Button>
                 <Button
                   leftSection={<IconSend {...ICON} />}

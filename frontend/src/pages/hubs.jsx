@@ -24,6 +24,8 @@ const AllowanceRulesPage = lazy(() => import('./payroll/AllowanceRulesPage'));
 const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage'));
 const DeclarationsPage = lazy(() => import('./payroll/DeclarationsPage'));
 const LoansPage = lazy(() => import('./payroll/LoansPage'));
+const AccountingPage = lazy(() => import('./payroll/AccountingPage'));
+const SalaryJournalPage = lazy(() => import('./payroll/SalaryJournalPage'));
 const RulesPage = lazy(() => import('./payroll/RulesPage'));
 const PayrollReportsPage = lazy(() => import('./payroll/compliance/PayrollReportsPage'));
 const OptimumCitPage = lazy(() => import('./payroll/compliance/OptimumCitPage'));
@@ -197,6 +199,8 @@ export function PayrollHub() {
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
         { path: '/payroll/loans', element: <LoansPage /> },
         { path: '/payroll/reports', element: <PayrollReportsPage /> },
+        { path: '/payroll/reports/journal', element: <SalaryJournalPage /> },
+        { path: '/payroll/accounting', element: <AccountingPage /> },
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },

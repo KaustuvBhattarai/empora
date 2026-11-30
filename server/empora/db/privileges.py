@@ -102,8 +102,9 @@ FULL: frozenset[str] = frozenset({
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
 }) | frozenset({
-    # Loan and advance schemes and month-wise repayment plans (PS-10).
-    'loan_scheme', 'loan_schedule',
+    # Loan and advance schemes and month-wise repayment plans (PS-10); the payroll voucher setting: accounts, the
+    # head-to-account mapping and employee ledger codes (PS-11).
+    'loan_scheme', 'loan_schedule', 'gl_account', 'gl_mapping', 'employee_ledger_code',
 })
 
 

@@ -578,3 +578,74 @@ class TaxDeclarationRequest(models.Model):
 
     def __str__(self):
         return f'TaxDeclarationRequest {self.id}'
+
+
+class GlAccount(models.Model):
+    """An account of the payroll voucher (Rigo's Voucher Setting › Account Groups; migration 0111)."""
+
+    class Kind(models.TextChoices):
+        PAY = 'pay', 'Pay (debit)'
+        DEDUCTION = 'deduction', 'Deduction (credit)'
+        NET_PAY = 'net_pay', 'Net Pay (balance)'
+
+    class Detail(models.TextChoices):
+        SUM_COMPANY = 'sum_company', 'SUM Company'
+        SUM_BRANCH = 'sum_branch', 'SUM Branch'
+        SUM_DEPARTMENT = 'sum_department', 'SUM Department'
+        SUM_COST_CENTRE = 'sum_cost_centre', 'SUM Cost Centre'
+        EMPLOYEE = 'employee', 'Employee-wise'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='gl_accounts')
+    code = models.TextField()
+    name = models.TextField()
+    kind = models.TextField(choices=Kind)
+    detail = models.TextField(choices=Detail)
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'gl_account'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name}'
+
+
+class GlMapping(models.Model):
+    """Which account a pay head or system line goes to (Rigo's Voucher Setting › Association)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='gl_mappings')
+    head = models.TextField()
+    account = models.ForeignKey(GlAccount, models.DO_NOTHING, related_name='mappings')
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'gl_mapping'
+        unique_together = (('company', 'head'),)
+
+    def __str__(self):
+        return f'{self.head} -> {self.account_id}'
+
+
+class EmployeeLedgerCode(models.Model):
+    """An employee's sub-ledger code: for every Employee-wise account (no account), or for one account."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='ledger_codes')
+    account = models.ForeignKey(GlAccount, models.DO_NOTHING, related_name='ledger_codes', blank=True, null=True)
+    code = models.TextField()
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_ledger_code'
+
+    def __str__(self):
+        return str(self.code)

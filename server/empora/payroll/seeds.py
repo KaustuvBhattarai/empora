@@ -139,3 +139,10 @@ def _seed_loan_schemes(company_id):
     """Rigo's loan and advance heads (empora/payroll/loans.py, PS-10)."""
     from .loans import seed_loan_schemes
     return seed_loan_schemes(company_id)
+
+
+@company_seeder('voucher', order=12)
+def _seed_voucher(company_id):
+    """Rigo's voucher setting: its accounts and associations (empora/payroll/voucher.py, PS-11)."""
+    from .voucher import seed_rigo_voucher
+    return seed_rigo_voucher(company_id)

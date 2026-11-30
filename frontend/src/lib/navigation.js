@@ -845,6 +845,12 @@ export const SECTIONS = [
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
             keywords: ['ssf', 'tds', 'salary sheet', 'bank file', 'statutory'],
           },
+          {
+            path: '/payroll/reports/journal',
+            label: 'Salary journal',
+            description: 'The accounting voucher of a month’s locked pay: each pay head on its account, debits and credits.',
+            keywords: ['journal', 'voucher', 'accounting', 'ledger', 'gl', 'debit', 'credit'],
+          },
         ],
       },
       {
@@ -875,6 +881,12 @@ export const SECTIONS = [
             label: 'Tax & SSF rules',
             description: 'Income tax slabs, SSF and other statutory rates, by effective date.',
             keywords: ['tax slab', 'ssf', 'statutory rules', 'rates'],
+          },
+          {
+            path: '/payroll/accounting',
+            label: 'Voucher setting',
+            description: 'Accounts of the salary voucher, the account of each pay head, and employee ledger codes.',
+            keywords: ['voucher', 'account', 'ledger code', 'gl mapping', 'accounting', 'journal'],
           },
         ],
       },

@@ -1736,7 +1736,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Journal",
-                "plan": "PR-5",
+                "to": "/payroll/reports/journal",
                 "desc": "The accounting voucher for the month's salaries.",
                 "keywords": [
                   "journal",
@@ -2053,7 +2053,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Voucher Setting",
-                "plan": "PS-11",
+                "to": "/payroll/accounting",
                 "desc": "Account codes that map each pay head to the accounting voucher.",
                 "keywords": [
                   "voucher",

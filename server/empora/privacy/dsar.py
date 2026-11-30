@@ -35,7 +35,7 @@ from empora.db.models import (AnnouncementAck, AppUser, AssetAssignment, BranchD
                               EngageReaction, ExpenseClaim, ExpensePayout, FieldVisit, Grievance, GroupMember,
                               HelpdeskTicket, HiringApplication, HolidayAdjustment, HolidayElection, IssuedLetter,
                               KioskCredential, Kudos, KudosRecipient, KyeResponse, LatePenalty, LetterRequest,
-                              LifecycleCase, LifecycleTask, Loan, LocationAssignment, LrnEnrollment, OtSlip,
+                              LifecycleCase, LifecycleTask, Loan, LocationAssignment, EmployeeLedgerCode, LrnEnrollment, OtSlip,
                               PasswordResetToken, PayrollHold, PayrollInput, PayrollOpeningBalance, Payslip,
                               PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
@@ -159,6 +159,7 @@ SECTIONS: tuple[Section, ...] = (
     S('salaryAssignments', SalaryAssignment, 'employee'),
     S('salaryHistory', SalaryAssignmentHistory, 'employee'),
     S('loans', Loan, 'employee'),
+    S('ledgerCodes', EmployeeLedgerCode, 'employee'),           # the person's sub-ledger code in the salary voucher
     S('taxDeclarations', TaxDeclaration, 'employee'),
     S('taxDeclarationRequests', TaxDeclarationRequest, 'employee'),
     S('expenseClaims', ExpenseClaim, 'employee'),
