@@ -31,7 +31,7 @@ from .serializers import DECL_FIELDS, EstimateIn, SavingsIn, SavingsQueryIn
 
 Request = TaxDeclarationRequest
 DECL_COLUMNS = {'lifePremium': 'life_premium', 'healthPremium': 'health_premium', 'citMonthly': 'cit_monthly', 'medicalCost': 'medical_cost',
-                'otherRetirementAnnual': 'other_retirement_annual', 'donation': 'donation'}
+                'otherRetirementAnnual': 'other_retirement_annual', 'donation': 'donation', 'housingPremium': 'housing_premium'}
 
 
 def fy_label(fy: int) -> str:
@@ -46,7 +46,7 @@ def _req(r: dict | None) -> dict | None:
         if out.get(k) is not None:
             out[k] = str(out[k])
     out['proof_file_ids'] = [str(f) for f in (out.get('proof_file_ids') or [])]
-    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation'):
+    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'housing_premium'):
         if out.get(k) is not None:
             out[k] = str(out[k])
     return out
@@ -59,7 +59,8 @@ def _decl(r: dict | None) -> dict | None:
     for k in ('id', 'employee_id', 'verified_by'):
         if out.get(k) is not None:
             out[k] = str(out[k])
-    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly'):
+    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+              'housing_premium'):
         if out.get(k) is not None:
             out[k] = str(out[k])
     return out
@@ -70,7 +71,27 @@ def to_input(v: dict | None, month_index_in_fy: int | None = None) -> dict:
     return {'lifePremium': v.get('life_premium') or '0', 'healthPremium': v.get('health_premium') or '0',
             'citMonthly': effective_cit(v or None, month_index_in_fy) if month_index_in_fy else (v.get('cit_monthly') or '0'),
             'medicalCost': v.get('medical_cost') or '0', 'otherRetirementAnnual': v.get('other_retirement_annual') or '0',
-            'donation': v.get('donation') or '0'}
+            'donation': v.get('donation') or '0', 'housingPremium': v.get('housing_premium') or '0'}
+
+
+def education_fee_paid(company_id: str, employee_id: str, fiscal_year_start: int) -> str:
+    """Fees paid in the employee's approved children education fee entries of the year (PP-4)."""
+    from .education_fee import totals
+    paid = totals(company_id, [employee_id], fiscal_year_start).get(str(employee_id))
+    return to_fixed(paid, 2) if paid else '0'
+
+
+def deduction_caps(fiscal_year_start: int) -> dict:
+    """The caps of the approved tax.deductions version in force in the fiscal year, for the declaration form's hints
+    (PR-9; B26): insurance, donation, housing insurance and education fee (None where the version has none)."""
+    from .education_fee import deductions_rule
+    v = deductions_rule(fiscal_year_start) or {}
+    fee = v.get('educationFee') if isinstance(v.get('educationFee'), dict) else None
+    return {'lifePremiumCap': v.get('lifePremiumCap'), 'healthPremiumCap': v.get('healthPremiumCap'),
+            'donationCap': v.get('donationCap', '100000' if v else None), 'donationFraction': v.get('donationFraction', '0.05' if v else None),
+            'medicalCreditRate': v.get('medicalCreditRate'), 'medicalCreditCap': v.get('medicalCreditCap'),
+            'housingInsuranceCap': v.get('housingInsuranceCap'),
+            'educationFee': {'rate': str(fee['rate']), 'cap': str(fee['cap'])} if fee else None}
 
 
 def current_fiscal_year_start() -> int:
@@ -127,7 +148,7 @@ def tax_declaration_summary(inst: dict) -> dict:
     cur = verified(x_['employee_id'], x_['fiscal_year_start'], *DECL_COLUMNS.values())
     return {'fiscalYearStart': x_['fiscal_year_start'], 'lifePremium': x_['life_premium'], 'healthPremium': x_['health_premium'],
             'citMonthly': x_['cit_monthly'], 'medicalCost': x_['medical_cost'], 'otherRetirementAnnual': x_['other_retirement_annual'],
-            'donation': x_['donation'], 'note': x_['note'], 'proofs': len(x_['proof_file_ids']), 'current': to_input(cur) if cur else None}
+            'donation': x_['donation'], 'housingPremium': x_.get('housing_premium') or '0', 'note': x_['note'], 'proofs': len(x_['proof_file_ids']), 'current': to_input(cur) if cur else None}
 
 
 # ---------------------------------------------------------------- requests
@@ -182,6 +203,8 @@ def decide_tax_savings(user: AuthUser, req: dict, decision: str, reason: str | N
 def _summary(t: dict, declaration: dict) -> dict:
     return {'projectedAnnualTaxable': t['projectedAnnualTaxable'], 'retirementDeduction': t['retirementDeduction'],
             'insuranceDeduction': t['insuranceDeduction'], 'donationDeduction': t.get('donationDeduction') or '0.00',
+            'housingInsuranceDeduction': t.get('housingInsuranceDeduction') or '0.00',
+            'educationFeeDeduction': t.get('educationFeeDeduction') or '0.00',
             'taxableAfterDeductions': t['taxableAfterDeductions'], 'medicalCredit': t['medicalCredit'], 'annualTax': t['annualTax'],
             'tdsThisMonth': t['tdsThisMonth'], 'remainingMonths': t['remainingMonths'], 'declaration': declaration}
 
@@ -233,7 +256,9 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
-        'declaration': to_input(declared, month_index), 'loans': [], 'rules': rules, 'policy': policy,
+        # Approved children's education fees of the year count as in a pay run (PP-4).
+        'declaration': {**to_input(declared, month_index), 'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)},
+        'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},
     }
     return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month}
@@ -251,6 +276,8 @@ def estimate_tax(company_id: str, employee_id: str, fiscal_year_start: int, prop
     cur = _summary(run(current_decl)['tax'], current_decl)
     out = {'available': True, 'fiscalYearStart': fiscal_year_start, 'bsYear': built['bsYear'], 'bsMonth': built['bsMonth'], 'current': cur}
     if proposed:
+        # The proposal is the declaration form; education fees are separate entries and stay as approved.
+        proposed = {**proposed, 'educationFee': current_decl.get('educationFee') or '0'}
         prop = _summary(run(proposed)['tax'], proposed)
         out['proposed'] = prop
         with localcontext(ENGINE_CONTEXT):
@@ -291,7 +318,7 @@ def get_savings(user: AuthUser, query: dict) -> dict:
             m = file_meta(company_id, f)
             if m:
                 files[f] = {'id': str(m['id']), 'filename': m['filename'], 'mime': m['mime'], 'bytes': m['bytes']}
-    return {'fiscalYearStart': fy, 'declaration': declaration,
+    return {'fiscalYearStart': fy, 'declaration': declaration, 'caps': deduction_caps(fy),
             'pending': next((h for h in history if h['status'] == Request.Status.PENDING), None),
             'history': [{**h, 'proofs': [files[f] for f in h['proof_file_ids'] if f in files]} for h in history]}
 

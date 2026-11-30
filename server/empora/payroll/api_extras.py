@@ -1,9 +1,11 @@
 """
 Payroll endpoints for the records Rigo keeps beside the salary structure (docs/rigo-parity/07-payroll-processing.md):
-Additional SSF (PP-3) for HR, the employee's own Additional SSF requests, and an employee's Accounts & Tax (PS-13).
-Rules live in the domain modules.
+Additional SSF (PP-3) for HR, the employee's own Additional SSF requests, an employee's Accounts & Tax (PS-13), and
+children's education fees (PP-4) for HR and the employee. Rules live in the domain modules.
 """
 from __future__ import annotations
+
+from decimal import Decimal
 
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
@@ -17,7 +19,7 @@ from empora.core.errors import BadRequestError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee
 
-from . import pay_profile, ssf_additional
+from . import education_fee, pay_profile, ssf_additional
 from .api import AUTH, PAYROLL, SIGNED_IN, _body, _created, _query
 
 
@@ -117,7 +119,6 @@ def my_ssf_requests(request):
     return _created(out)
 
 
-
 @extend_schema(methods=['PUT'], request=pay_profile.AccountsTaxIn, responses=dict)
 @extend_schema(methods=['GET'], responses=dict)
 @api_view(['GET', 'PUT'])
@@ -130,3 +131,117 @@ def accounts_tax(request, id):
     if request.method == 'GET':
         return Response(pay_profile.get(cid, eid))
     return Response(pay_profile.save(cid, eid, _body(request), request.user.id))
+
+
+# ---------------------------------------------------------------- children's education fees (PP-4)
+
+class _FeePaymentIn(serializers.Serializer):
+    paidOn = serializers.DateField()
+    amount = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=Decimal('0.01'))
+
+
+class EducationFeeIn(serializers.Serializer):
+    familyId = serializers.UUIDField()
+    fiscalYearStart = serializers.IntegerField(min_value=2000, max_value=2200, required=False)
+    payments = _FeePaymentIn(many=True, allow_empty=False)
+    note = serializers.CharField(max_length=1000, required=False, allow_blank=True, allow_null=True)
+    proofFileIds = serializers.ListField(child=serializers.UUIDField(), max_length=10, allow_empty=False)
+
+
+class EducationFeeAssignIn(EducationFeeIn):
+    employeeId = serializers.UUIDField()
+
+
+class EducationFeePatchIn(serializers.Serializer):
+    payments = _FeePaymentIn(many=True, allow_empty=False, required=False)
+    note = serializers.CharField(max_length=1000, required=False, allow_blank=True, allow_null=True)
+
+
+class EducationFeeQueryIn(serializers.Serializer):
+    fy = serializers.IntegerField(min_value=2000, max_value=2200, required=False)
+    state = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    employeeId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+
+
+@extend_schema(methods=['POST'], request=EducationFeeAssignIn, responses={201: dict})
+@extend_schema(methods=['GET'], parameters=[EducationFeeQueryIn], responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def education_fees_root(request):
+    # Rigo's Children Education Fee: the year's entries (GET), and HR's entry for an employee, Assigned (POST).
+    cid = company_id_of(request.user)
+    if request.method == 'GET':
+        q = plain(validate(EducationFeeQueryIn, _query(request)))
+        return Response({'rows': education_fee.listing(cid, fy=q.get('fy'), state=q.get('state') or None, employee_id=q.get('employeeId'),
+                                                       branch_id=q.get('branchId'), org_unit_id=q.get('orgUnitId'))})
+    b = plain(validate(EducationFeeAssignIn, _body(request)))
+    return _created(education_fee.assign(cid, request.user.id, b))
+
+
+@extend_schema(methods=['PATCH'], request=EducationFeePatchIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def education_fee_item(request, id):
+    cid = company_id_of(request.user)
+    eid = str(parse_uuid(id))
+    if request.method == 'DELETE':
+        return Response(education_fee.cancel(cid, eid, request.user.id))
+    b = plain(validate(EducationFeePatchIn, _body(request)))
+    return Response(education_fee.update(cid, eid, request.user.id, b))
+
+
+@extend_schema(parameters=[EducationFeeQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def education_fees_summary(request):
+    # Rigo's Children Education Fee Summary: per employee, entries, paid and the eligible deduction.
+    q = plain(validate(EducationFeeQueryIn, _query(request)))
+    return Response(education_fee.summary_listing(company_id_of(request.user), q.get('fy')))
+
+
+@extend_schema(parameters=[EducationFeeQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def education_fee_children(request):
+    # The sons and daughters in an employee's family record (the only choices for an entry).
+    q = plain(validate(EducationFeeQueryIn, _query(request)))
+    if not q.get('employeeId'):
+        raise BadRequestError('employeeId required')
+    return Response({'children': education_fee.children(company_id_of(request.user), q['employeeId'])})
+
+
+@extend_schema(methods=['POST'], request=EducationFeeIn, responses={201: dict})
+@extend_schema(methods=['GET'], parameters=[EducationFeeQueryIn], responses=dict, operation_id='api_v1_me_education_fees_list')
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_education_fees(request):
+    # The employee's own children education fees: the year's entries and children (GET), a new request (POST).
+    user = request.user
+    if not user.employee_id:
+        raise BadRequestError('this account is not linked to an employee')
+    cid = company_id_of(user)
+    if request.method == 'GET':
+        q = plain(validate(EducationFeeQueryIn, _query(request)))
+        return Response(education_fee.mine(cid, user.employee_id, q.get('fy')))
+    b = plain(validate(EducationFeeIn, _body(request)))
+    return _created(education_fee.submit(cid, user.employee_id, user.id, b))
+
+
+@extend_schema(responses=dict)
+@api_view(['DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_education_fee_item(request, id):
+    # Withdraw one's own request while it waits.
+    user = request.user
+    if not user.employee_id:
+        raise BadRequestError('this account is not linked to an employee')
+    return Response(education_fee.cancel(company_id_of(user), str(parse_uuid(id)), user.id, own_employee_id=user.employee_id))

@@ -53,6 +53,7 @@
  "payroll/completeness.py": 4,
  "payroll/compliance.py": 14,
  "payroll/compliance_service.py": 8,
+ "payroll/education_fee.py": 1,
  "payroll/management/commands/statutory_rules.py": 2,
  "payroll/queries.py": 4,
  "payroll/runs.py": 41,

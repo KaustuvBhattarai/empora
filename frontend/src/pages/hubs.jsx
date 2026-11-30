@@ -30,6 +30,7 @@ const OptimumCitPage = lazy(() => import('./payroll/compliance/OptimumCitPage'))
 const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalancesPage'));
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const AdditionalSsfPage = lazy(() => import('./payroll/AdditionalSsfPage'));
+const EducationFeesPage = lazy(() => import('./payroll/EducationFeesPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
@@ -201,6 +202,7 @@ export function PayrollHub() {
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/ssf-additional', element: <AdditionalSsfPage /> },
+        { path: '/payroll/education-fees', element: <EducationFeesPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', element: <RulesPage /> },

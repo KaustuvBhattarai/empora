@@ -17,3 +17,6 @@ class PayrollConfig(AppConfig):
         from . import ssf_additional
         register_handler('ssf_additional', ssf_additional.apply_decision)
         register_summariser('ssf_additional', ssf_additional.summary)
+        from . import education_fee
+        register_handler('education_fee', education_fee.apply_decision)
+        register_summariser('education_fee', education_fee.summary)

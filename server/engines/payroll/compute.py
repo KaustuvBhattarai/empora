@@ -431,6 +431,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 'otherRetirementAnnual': D(declaration['otherRetirementAnnual']), 'lifePremium': D(declaration['lifePremium']),
                 'healthPremium': D(declaration['healthPremium']), 'medicalCost': D(declaration['medicalCost']),
                 'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
+                'housingPremium': D(nullish(declaration.get('housingPremium'), 0)),
+                'educationFee': D(nullish(declaration.get('educationFee'), 0)),
                 'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
                 'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
                 'sstExemption': rules.get('tax.sst_exemptions'),
@@ -440,6 +442,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             return (amt, {'annualTax': tax['annualTax'], 'projectedTaxable': tax['projectedAnnualTaxable'],
                           'remainingMonths': tax['remainingMonths'], 'status': tax['status']},
                     f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
+                    + (f"(after an education fee deduction of {tax['educationFeeDeduction']}) "
+                       if D(tax.get('educationFeeDeduction') or 0) > 0 else '') +
                     f"(FY {fy}/{str(fy + 1)[-2:]}), less YTD TDS {tax['ytdTdsPaid']}, over {tax['remainingMonths']} "
                     f'month(s) (Income Tax Act Sec 87)')
         if code == 'LOAN':

@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, pay_events, pay_profile, period_order, settlement, ssf_additional
+from . import completeness, education_fee, pay_events, pay_profile, period_order, settlement, ssf_additional
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -46,7 +46,8 @@ RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
 Day = AttendanceDay.Status
 COMPUTABLE = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTED, RunStatus.REVIEWED)
 RETIREMENT_EE = ('SSF_EE', 'PF_EE', 'CIT')
-DECL_AMOUNTS = ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly')
+DECL_AMOUNTS = ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+                'housing_premium')
 
 
 def _period(r: dict) -> dict:
@@ -482,6 +483,13 @@ def preflight(company_id: str, run: dict) -> dict:
         warnings.append({'code': 'pending_tax_savings',
                          'message': 'Tax savings declarations awaiting HR verification (they do not reduce tax until approved)',
                          'count': pending_tax})
+    # Children education fee requests waiting in Approvals (PP-4): they do not reduce tax until approved.
+    pending_fees = education_fee.Entry.objects.for_company(company_id).filter(
+        employee_id__in=ids, status=education_fee.Status.PENDING).count()
+    if pending_fees > 0:
+        warnings.append({'code': 'pending_education_fees',
+                         'message': 'Children education fees awaiting approval (they do not reduce tax until approved)',
+                         'count': pending_fees})
     ot_detected = OtSlip.objects.filter(employee_id__in=ids, status=OtSlip.Status.DETECTED, **in_period).count()
     if ot_detected > 0:
         warnings.append({'code': 'ot_unapproved', 'message': 'Detected overtime not yet approved (only approved hours are paid)',
@@ -849,6 +857,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     emps = active_employees(company_id, pp, run)
     # Rigo's "Tax paid as" (Accounts & Tax, PS-13) is the tax band where it is set; blank follows marital status.
     tax_paid_as = pay_profile.tax_status(company_id, [e['id'] for e in emps])
+    # Children's education fees of approved entries this fiscal year (PP-4): the engine deducts them under the rule.
+    fees_paid = education_fee.totals(company_id, [e['id'] for e in emps], fy.start_year)
     # Shift and night allowances of the days paid, and where each person worked (docs/industrial-baseline.md §6, §1).
     from empora.workforce import allowances
     alw_rules = (allowances.rules_in_force(company_id, date.fromisoformat(pp['start_ad']), date.fromisoformat(pp['end_ad']))
@@ -1035,7 +1045,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                                 'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
                                 'medicalCost': (dcl or {}).get('medical_cost') or '0',
                                 'otherRetirementAnnual': to_fixed(other_retirement, 2) if other_retirement else '0',
-                                'donation': (dcl or {}).get('donation') or '0'},
+                                'donation': (dcl or {}).get('donation') or '0',
+                                # Housing insurance (declared) and children's education fees (PR-9, PP-4).
+                                'housingPremium': (dcl or {}).get('housing_premium') or '0',
+                                'educationFee': to_fixed(fees_paid[emp['id']], 2) if emp['id'] in fees_paid else '0'},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
             }

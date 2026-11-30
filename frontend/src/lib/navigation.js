@@ -810,6 +810,12 @@ export const SECTIONS = [
             keywords: ['tax', 'declaration', 'insurance', 'cit'],
           },
           {
+            path: '/payroll/education-fees',
+            label: 'Education fees',
+            description: "Children's education fees for the tax deduction, and their summary.",
+            keywords: ['education fee', 'school fee', 'children', 'tuition', 'tax'],
+          },
+          {
             path: '/payroll/loans',
             label: 'Loans & advances',
             description: 'Salary advances and loans, and their repayment.',

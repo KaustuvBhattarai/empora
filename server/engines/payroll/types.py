@@ -68,6 +68,10 @@ class TaxDeductionRules(TypedDict):
     # adjusted taxable income.
     donationCap: NotRequired[str]
     donationFraction: NotRequired[str]
+    # Sch. 1 s.1(16A): private building (housing) insurance premium, up to the cap. Absent: no such deduction.
+    housingInsuranceCap: NotRequired[str]
+    # Sch. 1 s.1(16B): children's education fees, rate x fees paid in the year, up to the cap. Absent: no deduction.
+    educationFee: NotRequired[dict[str, str]]
 
 
 # Rules resolved by the caller as of the pay period (plan §6.13). Keys mirror rule_version.rule_key; extra keys are
@@ -156,6 +160,9 @@ class DeclarationInput(TypedDict):
     otherRetirementAnnual: str
     # Donations to approved organisations in the fiscal year (Sec 12); 0 when absent.
     donation: NotRequired[str]
+    # Housing insurance premium declared for the year, and children's education fees approved for it; 0 when absent.
+    housingPremium: NotRequired[str]
+    educationFee: NotRequired[str]
 
 
 class LoanInput(TypedDict):
@@ -256,6 +263,9 @@ class TaxDetail(TypedDict):
     remoteAreaDeduction: str
     disabilityDeduction: str
     donationDeduction: NotRequired[str]
+    # Only under a tax.deductions rule that has housingInsuranceCap or educationFee.
+    housingInsuranceDeduction: NotRequired[str]
+    educationFeeDeduction: NotRequired[str]
     taxableAfterDeductions: str
     bands: list[AppliedBand]
     grossTax: str

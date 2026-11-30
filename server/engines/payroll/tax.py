@@ -39,6 +39,9 @@ class TaxInput(TypedDict):
     medicalCost: Decimal
     # Donations to approved organisations this fiscal year (Sec 12).
     donation: NotRequired[Decimal]
+    # Housing insurance premium and children's education fees paid this fiscal year (Sch. 1 s.1(16A), s.1(16B)).
+    housingPremium: NotRequired[Decimal]
+    educationFee: NotRequired[Decimal]
     # The tax.sst_exemptions rule: {'regimes': [...], 'retirementContributors': bool}. A service input, absent in the
     # recorded cases, which keep the waiver they were recorded with (docs/payroll-corrections.md §4.1).
     sstExemption: NotRequired[dict | None]
@@ -77,7 +80,13 @@ def compute_tds(t: TaxInput) -> TaxDetail:
     first_ceiling = D(first_up_to) if js_truthy(first_up_to) else ZERO
     disability = first_ceiling * D(d['disabilityExtraFraction']) if t['disability'] else ZERO
 
-    adjusted = max0(projected - retirement_deduction - insurance - remote - disability)
+    # Housing insurance and children's education fees: only under a rule that has them (FY 2083/84 on), residents only.
+    housing_cap, fee_rule = d.get('housingInsuranceCap'), d.get('educationFee')
+    housing = (dmin(t.get('housingPremium') or ZERO, D(housing_cap))
+               if housing_cap is not None and t['isResident'] else ZERO)
+    education = (dmin((t.get('educationFee') or ZERO) * D(fee_rule['rate']), D(fee_rule['cap']))
+                 if fee_rule and t['isResident'] else ZERO)
+    adjusted = max0(projected - retirement_deduction - insurance - remote - disability - housing - education)
     # Sec 12: approved donations up to the lower of the cap (Rs 1,00,000) and 5% of the adjusted taxable income.
     gift = t.get('donation')
     donation = (dmin(gift, D(nullish(d.get('donationCap'), '100000')), adjusted * D(nullish(d.get('donationFraction'), '0.05')))
@@ -134,6 +143,8 @@ def compute_tds(t: TaxInput) -> TaxDetail:
         'projectedAnnualTaxable': _fx(paisa(projected)), 'retirementDeduction': _fx(paisa(retirement_deduction)),
         'insuranceDeduction': _fx(paisa(insurance)), 'remoteAreaDeduction': _fx(remote),
         'disabilityDeduction': _fx(paisa(disability)), 'donationDeduction': _fx(paisa(donation)),
+        **({'housingInsuranceDeduction': _fx(paisa(housing))} if housing_cap is not None else {}),
+        **({'educationFeeDeduction': _fx(paisa(education))} if fee_rule else {}),
         'taxableAfterDeductions': _fx(paisa(taxable_after)), 'bands': applied, 'grossTax': _fx(paisa(gross)),
         'femaleRebate': _fx(paisa(female_rebate)), 'medicalCredit': _fx(paisa(medical_credit)),
         'annualTax': _fx(paisa(annual_tax)), 'ytdTdsPaid': _fx(paisa(t['ytdTdsPaid'])),

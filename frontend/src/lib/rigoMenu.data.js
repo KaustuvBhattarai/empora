@@ -1656,7 +1656,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Fee",
-                "plan": "PP-4",
+                "to": "/payroll/education-fees",
                 "desc": "Children's education fees recorded for the tax deduction.",
                 "keywords": [
                   "education fee"
@@ -1664,7 +1664,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Fee Summary",
-                "plan": "PP-4",
+                "to": "/payroll/education-fees?view=summary",
                 "desc": "Education fee entries, amounts paid and eligible deduction per employee.",
                 "keywords": [
                   "education fee summary"

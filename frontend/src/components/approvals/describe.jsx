@@ -22,6 +22,7 @@ export const TYPE_LABEL = {
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
   ssf_additional: 'Additional SSF',
+  education_fee: 'Children education fee',
   device_command_request: 'Terminal command',
   attendance_change_request: 'Attendance change',
   ...HR_ACTION_LABEL,
@@ -210,6 +211,13 @@ export function describe(item) {
       d.title = Number(s.amount) > 0 ? `Additional SSF from ${str(s.from)}` : `Stop additional SSF from ${str(s.from)}`;
       if (Number(s.amount) > 0) d.amount = `${fmtMoney(str(s.amount))} a month`;
       d.facts.push(`Now ${fmtMoney(str(s.current ?? 0))} a month`);
+      if (s.note) d.quote = str(s.note);
+      break;
+    case 'education_fee':
+      // Children's education fee (PP-4): an approved entry counts for the tax deduction from the next pay run.
+      d.title = `Education fee for ${str(s.child)}${s.relation ? ` (${s.relation === 'son' ? 'son' : 'daughter'})` : ''}`;
+      d.amount = fmtMoney(str(s.paid ?? 0));
+      d.facts.push(`FY ${str(s.fy)}`, `${str(s.payments)} payment(s)`, `${str(s.proofs)} receipt(s)`);
       if (s.note) d.quote = str(s.note);
       break;
     case 'device_command_request':

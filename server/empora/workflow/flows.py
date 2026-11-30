@@ -119,6 +119,7 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('training_nomination', 'Training request'),
     RequestType('tax_declaration', 'Tax savings declaration'),
     RequestType('ssf_additional', 'Additional SSF'),
+    RequestType('education_fee', 'Children education fee'),
     RequestType('profile_change', 'Profile change'),
     RequestType('resignation', 'Resignation'),
     RequestType('probation_review', 'Probation review'),

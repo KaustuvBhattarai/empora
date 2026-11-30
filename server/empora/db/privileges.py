@@ -106,6 +106,8 @@ FULL: frozenset[str] = frozenset({
     'ssf_additional', 'ssf_additional_request',
     # Accounts & Tax (docs/rigo-parity PS-13): one row per employee, edited by payroll.
     'employee_pay_profile',
+    # Children's education fees (docs/rigo-parity PP-4): requests are decided and kept; HR removes payment lines.
+    'education_fee_entry', 'education_fee_payment',
 })
 
 

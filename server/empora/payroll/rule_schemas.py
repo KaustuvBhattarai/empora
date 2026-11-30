@@ -135,6 +135,13 @@ def _tax_deductions(c: _Check, v: Any) -> None:
     c.number(o, 'retirementDivisor', '', lo='1')
     c.number(o, 'donationCap', '', required=False)
     c.rate(o, 'donationFraction', '', required=False)
+    # Housing insurance (Sch. 1 s.1(16A)) and children's education fees (s.1(16B)): optional (PR-9).
+    c.number(o, 'housingInsuranceCap', '', required=False)
+    if 'educationFee' in o:
+        fee = c.obj(o['educationFee'], 'educationFee')
+        if fee is not None:
+            c.rate(fee, 'rate', 'educationFee')
+            c.number(fee, 'cap', 'educationFee')
     ra = o.get('remoteArea')
     if not isinstance(ra, dict) or not ra:
         c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D)')

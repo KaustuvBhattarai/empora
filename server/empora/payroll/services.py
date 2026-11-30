@@ -507,14 +507,15 @@ def apply_salary_request(*, company_id: str, employee_id: str, value: dict, acto
 
 DECL_ROW_FIELDS = ('id', 'employee_id', 'fiscal_year_start', 'life_premium', 'health_premium', 'cit_monthly', 'medical_cost',
                    'other_retirement_annual', 'status', 'verified_by_id', 'verified_at', 'updated_at', 'donation', 'cit_from_month',
-                   'cit_prev_monthly')
+                   'cit_prev_monthly', 'housing_premium')
 
 
 def _decl_row(r: dict | None) -> dict | None:
     if not r:
         return None
     r = strs(column_row(TaxDeclaration, r), 'id', 'employee_id', 'verified_by')
-    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly'):
+    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+              'housing_premium'):
         if r.get(k) is not None:
             r[k] = str(r[k])
     return r
@@ -537,7 +538,8 @@ def get_declaration(user: AuthUser, query: dict) -> dict:
     d = _decl_row(TaxDeclaration.objects.for_company(cid).filter(employee_id=employee_id, fiscal_year_start=qy['fiscalYearStart'])
                   .values(*DECL_ROW_FIELDS).first())
     pending = pending_tax_savings(employee_id, qy['fiscalYearStart']) if d or _employee_in(cid, employee_id) else None
-    return {'declaration': d, 'pending': pending}
+    from .tax_savings import deduction_caps
+    return {'declaration': d, 'pending': pending, 'caps': deduction_caps(qy['fiscalYearStart'])}
 
 
 def put_declaration(user: AuthUser, body: dict) -> dict:

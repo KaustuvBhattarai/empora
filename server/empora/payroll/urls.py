@@ -74,4 +74,11 @@ urlpatterns = [
     path('api/v1/me/ssf-requests', x.my_ssf_requests, name='api_my_ssf_requests'),
     # Accounts & Tax of an employee (PS-13).
     path(P + 'employees/<str:id>/accounts-tax', x.accounts_tax, name='api_accounts_tax'),
+    # Children's education fees (PP-4).
+    path(P + 'education-fees', x.education_fees_root, name='api_education_fees'),
+    path(P + 'education-fees/summary', x.education_fees_summary, name='api_education_fees_summary'),
+    path(P + 'education-fees/children', x.education_fee_children, name='api_education_fee_children'),
+    path(P + 'education-fees/<str:id>', x.education_fee_item, name='api_education_fee_item'),
+    path('api/v1/me/education-fees', x.my_education_fees, name='api_my_education_fees'),
+    path('api/v1/me/education-fees/<str:id>', x.my_education_fee_item, name='api_my_education_fee_item'),
 ]

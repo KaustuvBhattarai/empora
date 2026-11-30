@@ -10,6 +10,7 @@ import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { capHints } from '../../lib/taxCaps';
 import { useQuery } from '../../lib/useQuery';
 
 /** Self-service tax declaration with HR verification. */
@@ -20,7 +21,15 @@ export default function DeclarationsPage() {
   const [fy, setFy] = useState(currentFy);
   const [employeeId, setEmployeeId] = useState(user?.employeeId ?? null);
   const q = useQuery(() => payApi.declaration(Number(fy), employeeId ?? undefined), [fy, employeeId], { enabled: !!employeeId });
-  const [f, setF] = useState({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 });
+  const [f, setF] = useState({
+    lifePremium: 0,
+    healthPremium: 0,
+    citMonthly: 0,
+    medicalCost: 0,
+    otherRetirementAnnual: 0,
+    donation: 0,
+    housingPremium: 0,
+  });
   // A request waiting for HR is shown instead of the verified figures, so HR checks exactly what was asked for.
   const pending = q.data?.pending ?? null;
   useEffect(() => {
@@ -33,10 +42,14 @@ export default function DeclarationsPage() {
         medicalCost: Number(d.medical_cost),
         otherRetirementAnnual: Number(d.other_retirement_annual),
         donation: Number(d.donation ?? 0),
+        housingPremium: Number(d.housing_premium ?? 0),
       });
-    else setF({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 });
+    else
+      setF({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0, housingPremium: 0 });
   }, [q.data]);
   const [busy, setBusy] = useState(false);
+  // Caps of the tax rules in force for the year (B26).
+  const hints = capHints(q.data?.caps);
   const isVerifier = hasRole('hr');
   const status = pending ? 'submitted' : q.data?.declaration?.status;
   const canVerify = isVerifier && !!employeeId && status === 'submitted' && employeeId !== user?.employeeId;
@@ -73,6 +86,7 @@ export default function DeclarationsPage() {
         medicalCost: f.medicalCost.toFixed(2),
         otherRetirementAnnual: f.otherRetirementAnnual.toFixed(2),
         donation: f.donation.toFixed(2),
+        housingPremium: f.housingPremium.toFixed(2),
         submit: true,
       });
       toast.ok(
@@ -140,20 +154,17 @@ export default function DeclarationsPage() {
             Deductions
           </SectionTitle>
           <SimpleGrid cols={{ base: 1, sm: 2 }} mt="sm">
-            {n('lifePremium', 'Life insurance premium', 'Deductible up to NPR 40,000 a year')}
-            {n('healthPremium', 'Health insurance premium', 'Deductible up to NPR 20,000 a year')}
+            {n('lifePremium', 'Life insurance premium', hints.lifePremium)}
+            {n('healthPremium', 'Health insurance premium', hints.healthPremium)}
+            {n('housingPremium', 'Housing insurance premium', hints.housingPremium)}
             {n(
               'citMonthly',
               'CIT contribution (monthly)',
               'Counts toward the retirement limit: the lower of one third of income or NPR 500,000',
             )}
             {n('otherRetirementAnnual', 'Other approved retirement fund', 'Shares the CIT retirement limit')}
-            {n('medicalCost', 'Approved medical costs', '15% tax credit, up to NPR 1,500')}
-            {n(
-              'donation',
-              'Donations to approved organisations',
-              'Deductible up to NPR 1,00,000 or 5% of taxable income (Sec 12); confirm with your accountant',
-            )}
+            {n('medicalCost', 'Approved medical costs', hints.medicalCost)}
+            {n('donation', 'Donations to approved organisations', `${hints.donation}; confirm with your accountant`)}
           </SimpleGrid>
           {pending ? (
             <Stack gap={4} mt="md">

@@ -261,6 +261,16 @@ export const payroll = {
   /** Rigo's Accounts & Tax of an employee (PS-13); blank flags are null. */
   accountsTax: (employeeId) => get(`/payroll/employees/${employeeId}/accounts-tax`),
   saveAccountsTax: (employeeId, b) => put(`/payroll/employees/${employeeId}/accounts-tax`, b),
+  /** Children's education fees (PP-4): entries (Rigo's states), summary with the eligible deduction, children. */
+  educationFees: (params) => get('/payroll/education-fees', params),
+  educationFeeSummary: (fy) => get('/payroll/education-fees/summary', { fy }),
+  educationFeeChildren: (employeeId) => get('/payroll/education-fees/children', { employeeId }),
+  assignEducationFee: (b) => post('/payroll/education-fees', b),
+  updateEducationFee: (id, b) => patch(`/payroll/education-fees/${id}`, b),
+  cancelEducationFee: (id) => del(`/payroll/education-fees/${id}`),
+  myEducationFees: (fy) => get('/me/education-fees', { fy }),
+  submitEducationFee: (b) => post('/me/education-fees', b),
+  cancelMyEducationFee: (id) => del(`/me/education-fees/${id}`),
   /** Additional SSF (PP-3): SSF contributors with Basic, 11%, additional amount and total; has 'yes' | 'no'. */
   ssfAdditional: (params) => get('/payroll/ssf-additional', params),
   setSsfAdditional: (b) => post('/payroll/ssf-additional', b),

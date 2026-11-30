@@ -469,6 +469,8 @@ class TaxDeclaration(models.Model):
     donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     cit_from_month = models.SmallIntegerField(blank=True, null=True)
     cit_prev_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    # Private building (housing) insurance premium of the year (Sch. 1 s.1(16A); PR-9).
+    housing_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -507,6 +509,7 @@ class TaxDeclarationRequest(models.Model):
     decided_at = models.DateTimeField(blank=True, null=True)
     decision_note = models.TextField(blank=True, null=True)
     donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    housing_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

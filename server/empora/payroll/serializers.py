@@ -21,7 +21,7 @@ ROUNDINGS = tuple(SalaryComponent.Rounding.values)
 HOLD_FILTERS = (*PayrollHold.Status.values, 'open')
 RELEASE_MODES = tuple(PayrollHold.ReleaseMode.values)
 OPENING_SOURCES = tuple(PayrollOpeningBalance.Source.values)
-DECL_FIELDS = ('lifePremium', 'healthPremium', 'citMonthly', 'medicalCost', 'otherRetirementAnnual', 'donation')
+DECL_FIELDS = ('lifePremium', 'healthPremium', 'citMonthly', 'medicalCost', 'otherRetirementAnnual', 'donation', 'housingPremium')
 OPENING_REFINE = 'taxable income cannot be more than gross plus the employer contribution'
 
 
@@ -184,6 +184,8 @@ class DeclarationAmountsIn(serializers.Serializer):
     medicalCost = amount(default='0')
     otherRetirementAnnual = amount(default='0')
     donation = amount(default='0')
+    # Private building (housing) insurance premium of the year (PR-9).
+    housingPremium = amount(default='0')
 
 
 class DeclarationQueryIn(serializers.Serializer):
