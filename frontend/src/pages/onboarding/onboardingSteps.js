@@ -46,6 +46,17 @@ export function progress(items = []) {
 /** The required items of one step. */
 export const itemsOf = (step, items = []) => items.filter((i) => i.step === step);
 
+/** The required items of a step still missing: the step cannot be left forward until there are none. */
+export const stillMissing = (step, items = []) => itemsOf(step, items).filter((i) => i.state === 'missing');
+
+/** "Fill in X, Y and Z to continue." for the items still missing, or null. */
+export function missingMessage(missing = [], verb = 'Fill in') {
+  const labels = missing.map((i) => i.label);
+  if (!labels.length) return null;
+  const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  return `${verb} ${list} to continue.`;
+}
+
 /** Every required item is given: the employee can submit. */
 export const canSubmit = (items = []) => items.every((i) => i.state !== 'missing');
 

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { canSubmit, keepSteps, neededFields, openSteps, pickNeeded, pickOther, progress, resumeAt, STEPS } from './onboardingSteps';
+import {
+  canSubmit,
+  keepSteps,
+  missingMessage,
+  neededFields,
+  openSteps,
+  pickNeeded,
+  pickOther,
+  progress,
+  resumeAt,
+  STEPS,
+  stillMissing,
+} from './onboardingSteps';
 import { bigEnough, clampOffset, cropRect, outputSize } from './passportCrop';
 
 const item = (key, step, state) => ({ key, step, state });
@@ -98,5 +110,26 @@ describe('the passport photo crop', () => {
     expect(bigEnough(r)).toBe(false);
     expect(outputSize(r).width).toBeLessThan(350);
     expect(bigEnough(cropRect(img, frame, 2, 0, 0))).toBe(true);
+  });
+});
+
+describe('a step cannot be left forward while something required is missing', () => {
+  const items = [
+    { key: 'dob', step: 'about', label: 'Date of birth', state: 'missing' },
+    { key: 'gender', step: 'about', label: 'Gender', state: 'draft' },
+    { key: 'address', step: 'contact', label: 'Permanent address', state: 'missing' },
+    { key: 'phone', step: 'contact', label: 'Personal phone', state: 'missing' },
+    { key: 'emergency', step: 'contact', label: 'Emergency contact', state: 'done' },
+  ];
+  it('lists only the missing items of that step', () => {
+    expect(stillMissing('about', items).map((i) => i.key)).toEqual(['dob']);
+    expect(stillMissing('contact', items).map((i) => i.key)).toEqual(['address', 'phone']);
+    expect(stillMissing('bank', items)).toEqual([]);
+  });
+  it('says what to fill in, in plain words', () => {
+    expect(missingMessage(stillMissing('about', items))).toBe('Fill in Date of birth to continue.');
+    expect(missingMessage(stillMissing('contact', items))).toBe('Fill in Permanent address and Personal phone to continue.');
+    expect(missingMessage([{ label: 'A' }, { label: 'B' }, { label: 'C' }], 'Upload')).toBe('Upload A, B and C to continue.');
+    expect(missingMessage([])).toBeNull();
   });
 });

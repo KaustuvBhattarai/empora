@@ -19,12 +19,14 @@ import {
   ITEM_STATE,
   itemsOf,
   keepSteps,
+  missingMessage,
   neededFields,
   pickNeeded,
   pickOther,
   progress,
   resumeAt,
   STEPS,
+  stillMissing,
 } from './onboardingSteps';
 import { PassportPhotoStep } from './PassportPhotoStep';
 
@@ -81,7 +83,7 @@ function StepButtons({ onBack, onNext, busy, nextLabel = 'Save and continue', di
 }
 
 /** A step of details: the profile form for each of its sections, saved to the onboarding draft. */
-function FieldStep({ step, s, onSaved, onBack }) {
+function FieldStep({ step, s, onSaved, onChanged, onBack }) {
   const waiting = step.sections.filter((sec) => s.pendingSections.includes(sec));
   const sections = step.sections.filter((sec) => !waiting.includes(sec));
   const [values, setValues] = useState(() => Object.fromEntries(sections.map((sec) => [sec, startValue(sec, s)])));
@@ -103,7 +105,12 @@ function FieldStep({ step, s, onSaved, onBack }) {
     try {
       let next = s;
       for (const sec of sections) next = await api.saveStep(sec, toPayload(sec, values[sec]));
-      onSaved(next);
+      // What was typed is kept in the draft either way; the next step opens only when nothing required is missing.
+      const left = stillMissing(step.key, next.items);
+      if (left.length) {
+        onChanged(next);
+        setError(missingMessage(left));
+      } else onSaved(next);
     } catch (e) {
       setError(stepError(e));
     } finally {
@@ -339,7 +346,7 @@ export default function SelfOnboardingPage() {
         ) : step.key === 'photo' ? (
           <PassportPhotoStep s={s} onChanged={(next) => q.setData(next)} onBack={back} onNext={() => setAt((i) => i + 1)} />
         ) : (
-          <FieldStep key={step.key} step={step} s={s} onSaved={saved} onBack={back} />
+          <FieldStep key={step.key} step={step} s={s} onSaved={saved} onChanged={(next) => q.setData(next)} onBack={back} />
         )}
       </Stack>
     );

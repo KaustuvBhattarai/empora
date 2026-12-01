@@ -7,7 +7,7 @@ import { onboarding as api } from '../../api/people';
 import { DateField } from '../../components/BsDatePicker';
 import { StatusBadge } from '../../components/StatusBadge';
 import { toast } from '../../lib/toast';
-import { ITEM_STATE } from './onboardingSteps';
+import { ITEM_STATE, missingMessage } from './onboardingSteps';
 
 const LONGEST_SIDE = 2400;
 
@@ -114,10 +114,18 @@ export function DocumentsStep({ s, onChanged, onBack, onNext }) {
         <Button variant="subtle" color="gray" leftSection={<IconArrowLeft size={16} stroke={1.6} />} onClick={onBack}>
           Back
         </Button>
-        <Button rightSection={<IconArrowRight size={16} stroke={1.6} />} onClick={onNext} variant={left ? 'default' : 'filled'}>
-          {left ? 'Skip for now' : 'Continue'}
+        <Button rightSection={<IconArrowRight size={16} stroke={1.6} />} onClick={onNext} disabled={left > 0}>
+          Continue
         </Button>
       </Group>
+      {left ? (
+        <Text size="sm" c="dimmed" ta="right">
+          {missingMessage(
+            s.documents.filter((d) => d.state === 'missing').map((d) => ({ label: d.name })),
+            'Upload',
+          )}
+        </Text>
+      ) : null}
     </Stack>
   );
 }
