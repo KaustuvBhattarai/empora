@@ -199,6 +199,9 @@ FULL: frozenset[str] = frozenset({
     'job_family', 'designation_level',
     # Sandwich leave exception dates (LV-1): HR adds them and removes one entered by mistake, as in Rigo.
     'leave_sandwich_exception',
+    # Events and reasons catalogue (AD-13): HR edits each event type's settings and adds, switches off or removes
+    # reasons; events keep their reason as text, so removing one leaves history intact.
+    'career_event_type', 'career_event_reason',
 })
 
 
