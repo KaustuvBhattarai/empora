@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from empora.db.models import (AdditionalResponsibility, AdvanceRequest, AllowanceRequest, AnnouncementAck, AppUser, ArrearsPaid,
+from empora.db.models import (SavedSignature, SignatureSigner, AdditionalResponsibility, AdvanceRequest, AllowanceRequest, AnnouncementAck, AppUser, ArrearsPaid,
                               AssetAssignment, AttendanceCarry, AttendanceReopen, BranchDeviceUser, CareerBatchRow, CareerEvent,
                               CitChangeRequest, CitPlan, Company, EducationFeeEntry, EmployeeAccess, EmployeeAttendanceRule,
                               EmployeeBackground, EmployeeFacility, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
@@ -247,6 +247,13 @@ SECTIONS: tuple[Section, ...] = (
     S('announcementsAcknowledged', AnnouncementAck, 'user__employee', fields=('announcement_id', 'acked_at')),
     S('comments', EngageComment, 'user__employee', fields=('target_type', 'target_id', 'body', 'created_at', 'deleted_at')),
     S('reactions', EngageReaction, 'user__employee', fields=('target_type', 'target_id', 'emoji', 'created_at')),
+    # Documents sent to the person to sign: which document, their part and what they did, from where and when; never
+    # the signature images, the signed values or the approval signature (they are in the signed file itself).
+    S('documentsToSign', SignatureSigner, 'employee',
+      fields=('request_id', 'request__title', 'role', 'status', 'viewed_at', 'signed_at', 'declined_at', 'decline_reason',
+              'ip', 'user_agent', 'consent')),
+    # A saved signature: that one is kept and when; the image itself is encrypted and not put in the file.
+    S('savedSignature', SavedSignature, 'user__employee', fields=('created_at', 'updated_at')),
     # Named surveys only: an anonymous survey's response has no employee (SEC-B-15).
     S('surveyResponses', SurveyResponse, 'employee', fields=('survey_id', 'survey__title', 'submitted_on')),
     S('hiringApplication', HiringApplication, 'hired_employee',

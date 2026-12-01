@@ -118,6 +118,11 @@ def _bank_file(r: dict) -> str:
     return bank_file_aad_of(r['run_id'], r['company_id'], r['checksum'])
 
 
+def _saved_signature(r: dict) -> str:
+    from empora.esign.services import _saved_aad
+    return _saved_aad(str(r['user_id']))
+
+
 def _template(r: dict) -> str:
     from empora.gateway.punch import template_aad
     return template_aad(str(r['employee_id']), r['modality'])
@@ -158,6 +163,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
                     kind='template'),
     EncryptedColumn('cit_plan', 'account_no_enc', 'id', ('id',), _cit_account),
     EncryptedColumn('employee_pay_profile', 'bank2_account_enc', 'employee_id', ('employee_id',), _pay_profile_bank2),
+    EncryptedColumn('saved_signature', 'image_enc', 'user_id', ('user_id',), _saved_signature),
 )
 
 
