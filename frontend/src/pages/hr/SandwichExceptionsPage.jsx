@@ -9,11 +9,10 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
 import { fmtAd } from '../../lib/format';
 import { exceptionAppliesTo } from '../../lib/leaveBalances';
+import { EMPTY_EXCEPTION, exceptionBody, exceptionQuery, exceptionReady } from '../../lib/leaveReview';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-
-const EMPTY = { appliesTo: 'all', employeeId: null, from: null, to: null, note: '' };
 
 /**
  * Sandwich leave exceptions (LV-1), as RigoHR's Sandwich Leave Exception Handling: on these dates no weekly off or
@@ -22,28 +21,18 @@ const EMPTY = { appliesTo: 'all', employeeId: null, from: null, to: null, note: 
  */
 export default function SandwichExceptionsPage() {
   const [f, setF] = useUrlFilters({ from: '', to: '', employeeId: '' });
-  const query = {
-    ...(f.from ? { from: f.from } : {}),
-    ...(f.to ? { to: f.to } : {}),
-    ...(f.employeeId ? { employeeId: f.employeeId } : {}),
-  };
+  const query = exceptionQuery(f);
   const q = useQuery(() => leaveApi.sandwichExceptions(query), [f.from, f.to, f.employeeId]);
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState(EMPTY);
+  const [draft, setDraft] = useState(EMPTY_EXCEPTION);
   const [removing, setRemoving] = useState(null);
-  const ready =
-    draft.from && draft.to && draft.from <= draft.to && draft.note.trim().length > 0 && (draft.appliesTo === 'all' || draft.employeeId);
+  const ready = exceptionReady(draft);
   const add = async () => {
     try {
-      await leaveApi.addSandwichException({
-        from: draft.from,
-        to: draft.to,
-        note: draft.note.trim(),
-        ...(draft.appliesTo === 'employee' ? { employeeId: draft.employeeId } : {}),
-      });
+      await leaveApi.addSandwichException(exceptionBody(draft));
       toast.ok('Exception added. New leave requests on these dates charge no day off.');
       setAdding(false);
-      setDraft(EMPTY);
+      setDraft(EMPTY_EXCEPTION);
       await q.reload();
     } catch (e) {
       toast.err(e);

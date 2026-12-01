@@ -5,6 +5,16 @@ import { leave as leaveApi, settings as settingsApi } from '../../api';
 import { adToBs } from '../../lib/bs-calendar';
 import { bsMonthLabel, fmtAd, todayNpt } from '../../lib/format';
 import { changedClosings, fmtDays, importProblems, invalidClosings } from '../../lib/leaveBalances';
+import {
+  closingSavedMessage,
+  importCheckSummary,
+  importDoneMessage,
+  lastEndedMonth,
+  monthEndQuery,
+  monthEndTypeOptions,
+  problemPage,
+  reasonOk,
+} from '../../lib/leaveReview';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { BsMonthPicker } from '../BsDatePicker';
@@ -22,10 +32,7 @@ const FIGURES = [
   ['eom', 'EoM'],
 ];
 
-function lastMonth() {
-  const t = adToBs(todayNpt());
-  return t.month === 1 ? { year: t.year - 1, month: 12 } : { year: t.year, month: t.month - 1 };
-}
+const lastMonth = () => lastEndedMonth(adToBs(todayNpt()));
 
 /**
  * Balances as of a month end (LV-6), as RigoHR's Leave Adjustment: one leave type and an ended BS month, every
@@ -45,17 +52,9 @@ export function MonthEndBalances({ switcher }) {
   const types = useQuery(() => leaveApi.types(), []);
   const branches = useQuery(() => settingsApi.branches(), []);
   const units = useQuery(() => settingsApi.orgUnits(), []);
-  const typeOpts = (types.data?.types ?? [])
-    .filter((t) => t.paid !== false && (t.event_days === null || t.event_days === undefined))
-    .map((t) => ({ value: t.id, label: `${t.name_en} (${t.code})` }));
+  const typeOpts = monthEndTypeOptions(types.data?.types);
   const type = typeId ?? typeOpts[0]?.value ?? null;
-  const query = {
-    typeId: type,
-    bsYear: month.year,
-    bsMonth: month.month,
-    ...(branchId ? { branchId } : {}),
-    ...(orgUnitId ? { orgUnitId } : {}),
-  };
+  const query = monthEndQuery({ typeId: type, month, branchId, orgUnitId });
   const grid = useQuery(() => leaveApi.monthEnd(query), [type, month.year, month.month, branchId, orgUnitId], {
     enabled: Boolean(type),
   });
@@ -74,7 +73,7 @@ export function MonthEndBalances({ switcher }) {
   const save = async () => {
     try {
       const r = await leaveApi.setClosingBalances({ typeId: type, bsYear: month.year, bsMonth: month.month, reason, rows: changes });
-      toast.ok(`${r.posted} ${r.posted === 1 ? 'balance' : 'balances'} set as of ${fmtAd(r.asOf)}.`);
+      toast.ok(closingSavedMessage(r, fmtAd));
       setSaving(false);
       setReason('');
       setEdits({});
@@ -233,7 +232,7 @@ export function MonthEndBalances({ switcher }) {
             <Button variant="default" onClick={() => setSaving(false)}>
               Cancel
             </Button>
-            <Button disabled={reason.trim().length < 3} onClick={save}>
+            <Button disabled={!reasonOk(reason)} onClick={save}>
               Save
             </Button>
           </Group>
@@ -264,7 +263,7 @@ function ImportBalances({ opened, onClose, onDone }) {
       if (dry) {
         setCheck(r);
       } else {
-        toast.ok(`${r.posted} ${r.posted === 1 ? 'balance' : 'balances'} posted; ${r.unchanged} already right.`);
+        toast.ok(importDoneMessage(r));
         setFile(null);
         setCheck(null);
         onDone();
@@ -276,6 +275,8 @@ function ImportBalances({ opened, onClose, onDone }) {
     }
   };
   const problems = importProblems(check);
+  const summary = importCheckSummary(check);
+  const page = problemPage(problems);
   return (
     <Modal opened={opened} onClose={onClose} title={<Text fw={600}>Import leave balances</Text>} centered size="lg">
       <Stack>
@@ -303,25 +304,24 @@ function ImportBalances({ opened, onClose, onDone }) {
             setCheck(null);
           }}
         />
-        {check ? (
-          check.ok ? (
+        {summary ? (
+          summary.ok ? (
             <Alert variant="light" color="teal">
-              {check.count} {check.count === 1 ? 'row' : 'rows'} ready.{' '}
-              {check.totals.map((t) => `${t.code}: ${fmtDays(t.before)} → ${fmtDays(t.after)} days`).join('; ')}
+              {summary.text}
             </Alert>
           ) : (
             <Stack gap={2}>
               <Text size="sm" fw={500}>
-                {check.errors} of {check.count} rows have problems
+                {summary.text}
               </Text>
-              {problems.slice(0, 15).map((p) => (
+              {page.shown.map((p) => (
                 <Text key={p.row} size="xs" c="red">
                   Row {p.row}: {p.text}
                 </Text>
               ))}
-              {problems.length > 15 ? (
+              {page.more > 0 ? (
                 <Text size="xs" c="dimmed">
-                  and {problems.length - 15} more
+                  and {page.more} more
                 </Text>
               ) : null}
             </Stack>

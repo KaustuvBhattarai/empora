@@ -10,6 +10,16 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtDateLong, todayNpt } from '../../lib/format';
 import { ENCASHMENT_STATUS, fmtDays } from '../../lib/leaveBalances';
+import {
+  canApplyYearEnd,
+  canCancelPayout,
+  carryNote,
+  encashNote,
+  reasonOk,
+  yearEndAppliedMessage,
+  yearEndConfirmMessage,
+  yearEndRows,
+} from '../../lib/leaveReview';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -22,12 +32,6 @@ const SHOW = [
   { value: 'payouts', label: 'Pay-outs' },
 ];
 const days = (n) => <span className="num">{fmtDays(n)}</span>;
-const FILTER = {
-  pending: (r) => !r.applied,
-  paid: (r) => r.encashed > 0,
-  lapse: (r) => r.lapsed > 0 && !r.applied,
-  all: () => true,
-};
 
 /**
  * Close the leave year (LV-3): a dry run of what carries forward, what is paid out and what lapses, by each type's
@@ -41,14 +45,12 @@ export default function LeaveYearEndPage() {
   const [busy, setBusy] = useState(false);
   const s = q.data?.summary;
   const all = q.data?.rows ?? [];
-  const rows = all.filter(FILTER[f.show] ?? FILTER.pending);
+  const rows = yearEndRows(all, f.show);
   const apply = async () => {
     setBusy(true);
     try {
       const r = await leaveApi.applyYearEnd(f.asOf);
-      toast.ok(
-        `${r.postings} ledger ${r.postings === 1 ? 'entry' : 'entries'} posted: ${fmtDays(r.summary.carriedDays)} days carried forward, ${fmtDays(r.summary.encashedDays)} paid out, ${fmtDays(r.summary.lapsedDays)} lapsed.`,
-      );
+      toast.ok(yearEndAppliedMessage(r));
       setConfirm(false);
       await q.reload();
     } catch (e) {
@@ -101,7 +103,7 @@ export default function LeaveYearEndPage() {
         actions={
           <Button
             leftSection={<IconCalendarCheck size={16} stroke={1.6} />}
-            disabled={!s || s.pending === 0}
+            disabled={!canApplyYearEnd(s)}
             onClick={() => setConfirm(true)}
           >
             Apply year-end
@@ -169,11 +171,7 @@ export default function LeaveYearEndPage() {
                 <Stack gap={0} align="flex-end">
                   {days(r.carried)}
                   <Text size="xs" c="dimmed">
-                    {r.carriedExpiresOn
-                      ? `expires ${fmtDateLong(r.carriedExpiresOn)}`
-                      : r.carryCap === null
-                        ? 'no limit'
-                        : `limit ${fmtDays(r.carryCap)}`}
+                    {carryNote(r, fmtDateLong)}
                   </Text>
                 </Stack>
               ),
@@ -187,11 +185,7 @@ export default function LeaveYearEndPage() {
                 <Stack gap={0} align="flex-end">
                   {days(r.encashed)}
                   <Text size="xs" c="dimmed">
-                    {!r.encashable || r.encashCap === 0
-                      ? 'not paid at year end'
-                      : r.encashCap === null
-                        ? 'no limit'
-                        : `limit ${fmtDays(r.encashCap)}`}
+                    {encashNote(r)}
                   </Text>
                 </Stack>
               ),
@@ -232,13 +226,7 @@ export default function LeaveYearEndPage() {
       <ConfirmDialog
         opened={confirm}
         title="Apply the year-end?"
-        message={
-          s
-            ? `${fmtDays(s.carriedDays)} days carry forward, ${fmtDays(s.encashedDays)} days are paid out and ${fmtDays(
-                s.lapsedDays,
-              )} days lapse for ${s.employees} ${s.employees === 1 ? 'employee' : 'employees'}. The paid-out days leave the balance now and wait for a pay run: include them on a regular run's Inputs step, or a final settlement pays them. The ledger keeps every entry, and the run is recorded in the audit log.`
-            : ''
-        }
+        message={yearEndConfirmMessage(s)}
         confirmLabel={busy ? 'Applying…' : 'Apply year-end'}
         color="blue"
         onClose={() => setConfirm(false)}
@@ -335,7 +323,7 @@ function PayOuts() {
             header: '',
             align: 'right',
             render: (r) =>
-              r.status === 'pending' ? (
+              canCancelPayout(r) ? (
                 <Button size="compact-sm" variant="subtle" color="gray" onClick={() => setCancel(r)}>
                   Don&apos;t pay
                 </Button>
@@ -354,7 +342,7 @@ function PayOuts() {
             <Button variant="default" onClick={() => setCancel(null)}>
               Cancel
             </Button>
-            <Button disabled={reason.trim().length < 3} onClick={doCancel}>
+            <Button disabled={!reasonOk(reason)} onClick={doCancel}>
               Don&apos;t pay
             </Button>
           </Group>
