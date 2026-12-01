@@ -128,8 +128,10 @@ function Row({ cols, children }) {
   const shown = children.filter(Boolean);
   if (!shown.length) return null;
   return (
-    <SimpleGrid cols={Math.min(cols, shown.length)} spacing="xs">
-      {shown}
+    <SimpleGrid cols={{ base: 1, xs: Math.min(cols, shown.length) }} spacing="xs">
+      {shown.map((node, i) => (
+        <Fragment key={i}>{node}</Fragment>
+      ))}
     </SimpleGrid>
   );
 }
@@ -248,7 +250,7 @@ export function IdsForm({ value, onChange, masked, employeeId, divs, pick = EVER
         ),
         f(
           'licenceExpiry',
-          <SimpleGrid key="licence-dates" cols={2} spacing="xs">
+          <SimpleGrid key="licence-dates" cols={{ base: 1, xs: 2 }} spacing="xs">
             <DateField label="Date issued" value={s('licenceIssuedOn') || null} onChange={(x) => set('licenceIssuedOn', x)} />
             <DateField label="Expiry date" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
           </SimpleGrid>,
@@ -298,7 +300,7 @@ export function IdsForm({ value, onChange, masked, employeeId, divs, pick = EVER
         ),
         f(
           'passportExpiry',
-          <SimpleGrid key="passport-dates" cols={2} spacing="xs">
+          <SimpleGrid key="passport-dates" cols={{ base: 1, xs: 2 }} spacing="xs">
             <DateField label="Date issued" value={s('passportIssuedOn') || null} onChange={(x) => set('passportIssuedOn', x)} />
             <DateField label="Expiry date" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />
           </SimpleGrid>,

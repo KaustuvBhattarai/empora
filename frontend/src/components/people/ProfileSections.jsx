@@ -456,7 +456,7 @@ function AddressFields({ value, onChange, title, divs }) {
           {title}
         </Text>
       ) : null}
-      <SimpleGrid cols={2} spacing="xs">
+      <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
         <TextInput label="Country" placeholder="Nepal" value={a.country ?? ''} onChange={(e) => set({ country: e.currentTarget.value })} />
         <Select
           label="Province"
@@ -538,7 +538,7 @@ function FieldRow({ cols, children }) {
   const shown = children.filter(Boolean);
   if (!shown.length) return null;
   return (
-    <SimpleGrid cols={Math.min(cols, shown.length)} spacing="xs">
+    <SimpleGrid cols={{ base: 1, xs: Math.min(cols, shown.length) }} spacing="xs">
       {shown.map((node, i) => (
         <Fragment key={i}>{node}</Fragment>
       ))}
@@ -724,7 +724,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
               onChange={(a) => set('temporaryAddress', a)}
             />
           ) : null}
-          <SimpleGrid cols={2} spacing="xs">
+          <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
             <Select
               label="Current address type"
               clearable
@@ -750,7 +750,13 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
         </Stack>
       );
       const blocks = [
-        pick('personalEmail') || pick('personalPhone') || pick('workPhone') ? <Stack gap="sm">{reach}</Stack> : null,
+        pick('personalEmail') || pick('personalPhone') || pick('workPhone') ? (
+          <Stack gap="sm">
+            {reach.map((node, i) => (
+              <Fragment key={i}>{node}</Fragment>
+            ))}
+          </Stack>
+        ) : null,
         f(
           'permanentAddress',
           <AddressFields
@@ -810,7 +816,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
           blank={{ name: '', relation: '', phone: '', altPhone: '', address: '' }}
           render={(c, up) => (
             <>
-              <SimpleGrid cols={2} spacing="xs">
+              <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
                 <TextInput label="Name" required value={c.name} onChange={(e) => up('name', e.currentTarget.value)} />
                 <Select
                   label="Relation"
@@ -857,7 +863,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
             }}
             render={(m, up) => (
               <>
-                <SimpleGrid cols={2} spacing="xs">
+                <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
                   <TextInput label="Name" required value={m.name} onChange={(e) => up('name', e.currentTarget.value)} />
                   <Select
                     label="Relation"
@@ -964,7 +970,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
             fileId: null,
           }}
           render={(e, up) => (
-            <SimpleGrid cols={2} spacing="xs">
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
               <Select label="Level" data={LEVELS} value={e.level} onChange={(x) => up('level', x ?? 'other')} allowDeselect={false} />
               <TextInput
                 label="Degree"
@@ -1045,7 +1051,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
           }}
           render={(e, up) => (
             <>
-              <SimpleGrid cols={2} spacing="xs">
+              <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
                 <TextInput
                   label="Organisation"
                   required
@@ -1080,7 +1086,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
           <Text size="sm" c="dimmed">
             Visible to HR only.
           </Text>
-          <SimpleGrid cols={2} spacing="xs">
+          <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
             <TextInput
               label="Height (feet-inch)"
               placeholder="5-10"
@@ -1156,7 +1162,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
             addLabel="Add a skill"
             blank={{ name: '', level: null, note: '', fileId: null }}
             render={(x, up) => (
-              <SimpleGrid cols={2} spacing="xs">
+              <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
                 <TextInput label="Skill" required value={x.name} onChange={(ev) => up('name', ev.currentTarget.value)} />
                 <Select label="Skill level" clearable data={SKILL_LEVELS} value={x.level ?? null} onChange={(v) => up('level', v)} />
                 <TextInput label="Note" value={x.note ?? ''} onChange={(ev) => up('note', ev.currentTarget.value)} />
@@ -1174,7 +1180,7 @@ export function SectionForm({ section, value, onChange, masked, employeeId, pick
             addLabel="Add a language"
             blank={{ language: '', speaking: null, writing: null, motherTongue: false }}
             render={(x, up) => (
-              <SimpleGrid cols={2} spacing="xs">
+              <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
                 <Autocomplete label="Language" required data={LANGUAGES} value={x.language} onChange={(v) => up('language', v)} />
                 <Select label="Speaking" clearable data={SPEAKING} value={x.speaking ?? null} onChange={(v) => up('speaking', v)} />
                 <Select label="Writing" clearable data={WRITING} value={x.writing ?? null} onChange={(v) => up('writing', v)} />
