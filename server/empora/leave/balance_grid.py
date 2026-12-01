@@ -18,6 +18,8 @@ from decimal import Decimal
 
 from django.db.models import Q, Sum
 
+from engines.bs_calendar import ad_to_bs
+
 from empora.core.auth import AuthUser, has_module
 from empora.core.clock import npt_today
 from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
@@ -90,14 +92,30 @@ def _year(year: int | None) -> tuple[date, date, int]:
     return leave_year_bounds(year)
 
 
+def _year_of(company_id, join_date, year: int | None) -> tuple[str, tuple[date, date, int]]:
+    """(the company's leave-year mode, this person's leave year bounds): fiscal, or from their joining anniversary."""
+    from empora.leave.year_end import leave_year_mode
+    from empora.reports.leave_ledger import employee_year_bounds
+    mode = leave_year_mode(company_id)
+    return mode, employee_year_bounds(mode, join_date, year)
+
+
+def _year_label(mode: str, year: int, start: date, end: date) -> str:
+    """'2083/84' for a fiscal year; the Nepali dates it runs between for an anniversary year."""
+    if mode != 'anniversary':
+        return f'{year}/{str(year + 1)[-2:]}'
+    a, b = ad_to_bs(start), ad_to_bs(end)
+    return f'{a.year}-{a.month:02d}-{a.day:02d} to {b.year}-{b.month:02d}-{b.day:02d}'
+
+
 def year_summary(user: AuthUser, employee_id: str, leave_year: int | None) -> dict:
     """One employee's balance per type for a leave year: last year's closing, added, carried, adjusted, taken, encashed,
     lapsed, the closing balance, what is still to come after the year and the days pending."""
-    emp = Employee.objects.for_company(user.company_id).filter(pk=as_uuid(employee_id)).values('id', 'gender').first()
+    emp = Employee.objects.for_company(user.company_id).filter(pk=as_uuid(employee_id)).values('id', 'gender', 'join_date').first()
     if not emp:
         raise NotFoundError('employee not found')
     assert_manages(user, str(emp['id']), 'attendance')
-    start, end, year = _year(leave_year)
+    mode, (start, end, year) = _year_of(user.company_id, emp['join_date'], leave_year)
     today = npt_today()
     rows = (LeaveLedger.objects.for_company(user.company_id).filter(employee_id=emp['id'])
             .values('leave_type_id', 'reason')
@@ -144,8 +162,8 @@ def year_summary(user: AuthUser, employee_id: str, leave_year: int | None) -> di
                     'taken': _n(m['taken']), 'encashed': _n(m['encashed']), 'lapsed': _n(m['lapsed']),
                     'closing': _n(closing), 'takenNextYear': _n(-m['later']) if m['later'] < 0 else 0,
                     'today': _n(m['today']), 'current': _n(m['all']), 'pending': _n(pend.get(str(t['id'])))})
-    return {'employeeId': str(emp['id']), 'leaveYear': year, 'label': f'{year}/{str(year + 1)[-2:]}',
-            'start': start.isoformat(), 'end': end.isoformat(), 'types': out}
+    return {'employeeId': str(emp['id']), 'leaveYear': year, 'label': _year_label(mode, year, start, end),
+            'mode': mode, 'start': start.isoformat(), 'end': end.isoformat(), 'types': out}
 
 
 def log_page(user: AuthUser, employee_id: str, type_id: str | None, leave_year: int | None, page: int = 1,
@@ -163,7 +181,8 @@ def log_page(user: AuthUser, employee_id: str, type_id: str | None, leave_year: 
         running[k] = running.get(k, ZERO) + Decimal(r['delta_days'])
         r['balance'] = _n(running[k])
     if leave_year:
-        start, end, _ = _year(leave_year)
+        join = Employee.objects.for_company(user.company_id).filter(pk=as_uuid(employee_id)).values_list('join_date', flat=True).first()
+        start, end, _ = _year_of(user.company_id, join, leave_year)[1]
         rows = [r for r in rows if start <= r['effective_date'] <= end]
     rows.sort(key=lambda r: (r['effective_date'], r['posted_at']))
     total = len(rows)

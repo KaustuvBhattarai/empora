@@ -23,7 +23,7 @@ from empora.db.models import (
 )
 from empora.shifts.holiday_rules import holiday_map, is_holiday_for
 
-from .weekly_off import NOT_ROSTERED, is_weekly_off, with_history
+from .weekly_off import NOT_ROSTERED, half_off_of, is_weekly_off, with_history
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 Reg = RegularisationRequest
@@ -341,6 +341,8 @@ class DayInputs:
     rest_day: bool = False
     # On a half-day leave day: where the leave splits the shift (DayContext.half_day_cutoff); None on other days.
     half_day_cutoff: str | None = None
+    # On a half day off (DayContext.half_off): 'first_half' or 'second_half'; None on other days.
+    half_off: str | None = None
     # On a day of an approved trip with a shift to measure: the trip's id (DayContext.on_travel); None on other days.
     on_travel: str | None = None
 
@@ -459,14 +461,18 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
             shift, cutoff = shift_on(str(shift_id), d) if shift_id else (None, None)
             trip = next((str(t['id']) for t in trips if str(t['employee_id']) == eid
                          and iso(t['from_date']) <= d <= iso(t['to_date'])), None) if shift else None
+            weekly = is_weekly_off(d, e.get('weekly_off_days'), cell)
+            hoff = None if weekly or any(h['applies'] for h in holidays.get((eid, d), ())) else half_off_of(
+                d, e.get('weekly_off_days'), cell)
+            hoff = f'{hoff}_half' if hoff else None
             out[k] = DayInputs(
                 shift=shift,
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
                 holiday=any(h['applies'] for h in holidays.get((eid, d), ())),
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),
                 ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
-                weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id,
+                weekly_off=weekly, rest_day=cell is None and not shift_id, half_off=hoff,
                 half_day_cutoff=(cutoff_or_middle(cutoff, shift)
-                                 if shift and cover in ('first_half', 'second_half') else None),
+                                 if shift and (cover in ('first_half', 'second_half') or hoff) else None),
                 on_travel=trip)
     return out

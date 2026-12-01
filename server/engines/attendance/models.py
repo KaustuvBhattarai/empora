@@ -160,6 +160,11 @@ class DayContext(_Json):
     # that would be Absent or Incomplete is Travel instead, and every working day of the trip carries a Travel flag.
     # None = not travelling, and the key is then left out of the hash input, so every other day keeps its inputs hash.
     on_travel: Optional[str] = _optional()
+    # On a half day off (a weekly off that is only the first or the second half of the day, LV-15): 'first_half' or
+    # 'second_half', the half that is off. That half is measured like a half-day leave (it is not expected and counts toward
+    # the half-day and absent thresholds, using `half_day_cutoff`), and the day stays a working day. None = not a half day
+    # off, and the key is then left out of the hash input, so every other day keeps its inputs hash.
+    half_off: Optional[str] = _optional()
     # An automatic overtime rule for the kind of day (PS-18, Rigo's Automatic Overtime Rules): overtime is every minute
     # worked after this many, on any day type, without a pre-approval. None = no rule (the company's switch is off, or
     # no rule for the day's kind): the key is left out of the hash input, so every other day keeps its inputs hash.
@@ -226,7 +231,7 @@ DEFAULT_POLICY = AttendancePolicy(
 class Flag(_Json):
     """One of the TS Flag union members; only the fields of its kind are set:
     Late/EarlyOut/OTCapExceeded/ShortLeave: minutes. HolidayWork: worked_min. OTPreapprovalMissing: raw_minutes.
-    HalfDayLeave: half. UnpairedPunch: punch_id. MissingOut/UnpaidLeave/AutoClockOut: nothing.
+    HalfDayLeave, HalfDayOff (a half-day weekly off, LV-15): half. UnpairedPunch: punch_id. MissingOut/UnpaidLeave/AutoClockOut: nothing.
     OffDayPunches: count (punches on a roster "Off" day that has no shift to measure them with).
     Travel: trip_id (a working day of an approved trip, AT-1).
     ShortLeave is hourly leave inside the shift: its minutes count toward the thresholds and excuse late/early."""

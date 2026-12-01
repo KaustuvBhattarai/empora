@@ -165,7 +165,7 @@ def preview_attendance(user: AuthUser, body: dict) -> dict:
                              wfh=x.wfh, ot_eligible=e['ot_eligible'], ot_preapproved_min=x.ot_preapproved_min,
                              ot_minutes_this_week=x.ot_minutes_this_week,
                              short_leave=tuple(x.short_leave) if x.short_leave else None,
-                             half_day_cutoff=x.half_day_cutoff, on_travel=x.on_travel)
+                             half_day_cutoff=x.half_day_cutoff, on_travel=x.on_travel, half_off=x.half_off)
             day = compute_day(ComputeDayInput(employee_id=eid, local_date=d, shift=x.shift, punches=tuple(x.punches),
                                               ctx=ctx, policy=proposed))
             if day.late_min > 0:

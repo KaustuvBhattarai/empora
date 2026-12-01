@@ -1,4 +1,4 @@
-import { Button, Chip, FileButton, Group, Modal, Paper, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Button, FileButton, Group, Modal, Paper, Select, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconDownload, IconPlus, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
 import { settings } from '../../api';
@@ -11,22 +11,30 @@ import { SectionTitle } from '../../components/PageHeader';
 import { dualDate, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
-import { dayNames, parseWeeklyOffCsv, WEEKDAYS } from '../../lib/weeklyOffCsv';
+import { parseWeeklyOffCsv, WEEKDAYS } from '../../lib/weeklyOffCsv';
+import { DAY_STATES, dayNamesWithHalves, dayState, setDayState } from '../../lib/weeklyOffHalf';
 
 const ICON = { size: 16, stroke: 1.6 };
 
-/** Weekday chips (0 = Sunday ... 6 = Saturday), kept in that order. */
-function DayChips({ value, onChange }) {
+/** One line per weekday (0 = Sunday ... 6 = Saturday): a working day, a day off, or a half day off (first or second half). */
+function DayStates({ rule, onChange }) {
   return (
-    <Chip.Group multiple value={value.map(String)} onChange={(v) => onChange(v.map(Number).sort((a, b) => a - b))}>
-      <Group gap={6}>
-        {WEEKDAYS.map((n, i) => (
-          <Chip key={n} value={String(i)} size="sm" variant="outline">
-            {n.slice(0, 3)}
-          </Chip>
-        ))}
-      </Group>
-    </Chip.Group>
+    <Stack gap={6}>
+      {WEEKDAYS.map((n, i) => (
+        <Group key={n} justify="space-between" wrap="nowrap" gap="sm">
+          <Text size="sm">{n}</Text>
+          <Select
+            size="xs"
+            w={220}
+            allowDeselect={false}
+            aria-label={`${n}: working day, day off or half day off`}
+            data={DAY_STATES}
+            value={dayState(rule.days, rule.halfDays, i)}
+            onChange={(v) => onChange({ ...rule, ...setDayState(rule.days, rule.halfDays, i, v) })}
+          />
+        </Group>
+      ))}
+    </Stack>
   );
 }
 
@@ -50,7 +58,12 @@ export function WeeklyOffPanel() {
   const saveCompany = async () => {
     setBusy(true);
     try {
-      await weeklyOff.setCompany({ effectiveFrom: rule.effectiveFrom, days: rule.days, note: rule.note || undefined });
+      await weeklyOff.setCompany({
+        effectiveFrom: rule.effectiveFrom,
+        days: rule.days,
+        halfDays: rule.halfDays,
+        note: rule.note || undefined,
+      });
       toast.ok('Weekly off saved. Days from that date are being recalculated; days locked by payroll stay as they are.');
       setRule(null);
       await reload();
@@ -67,6 +80,7 @@ export function WeeklyOffPanel() {
         employeeId: own.employeeId,
         effectiveFrom: own.effectiveFrom,
         days: own.days,
+        halfDays: own.halfDays,
         note: own.note || undefined,
       });
       toast.ok('Weekly off changed from that date.');
@@ -112,7 +126,9 @@ export function WeeklyOffPanel() {
           actions={
             <Button
               leftSection={<IconPlus {...ICON} />}
-              onClick={() => setRule({ effectiveFrom: today, days: c?.current?.days ?? [6], note: '' })}
+              onClick={() =>
+                setRule({ effectiveFrom: today, days: c?.current?.days ?? [6], halfDays: c?.current?.halfDays ?? {}, note: '' })
+              }
             >
               Change from a date
             </Button>
@@ -176,7 +192,7 @@ export function WeeklyOffPanel() {
               </Button>
               <Button
                 leftSection={<IconPlus {...ICON} />}
-                onClick={() => setOwn({ employeeId: null, effectiveFrom: today, days: [6], note: '' })}
+                onClick={() => setOwn({ employeeId: null, effectiveFrom: today, days: [6], halfDays: {}, note: '' })}
               >
                 Change for a person
               </Button>
@@ -211,7 +227,7 @@ export function WeeklyOffPanel() {
             { key: 'branch', header: 'Branch', minWidth: 120, render: (r) => r.branch ?? '' },
             { key: 'dept', header: 'Department', minWidth: 120, render: (r) => r.department ?? '' },
             { key: 'from', header: 'From', nowrap: true, render: (r) => dualDate(r.effectiveFrom).bsLong },
-            { key: 'days', header: 'Weekly off', minWidth: 140, render: (r) => dayNames(r.days) },
+            { key: 'days', header: 'Weekly off', minWidth: 160, render: (r) => dayNamesWithHalves(r.days, r.halfDays) },
             {
               key: 'state',
               header: 'Status',
@@ -239,7 +255,7 @@ export function WeeklyOffPanel() {
               <Text size="sm" fw={500} mb={6}>
                 Weekly off days
               </Text>
-              <DayChips value={rule.days} onChange={(days) => setRule({ ...rule, days })} />
+              <DayStates rule={rule} onChange={setRule} />
             </div>
             <TextInput label="Note" value={rule.note} onChange={(e) => setRule({ ...rule, note: e.currentTarget.value })} />
             <Group justify="flex-end">
@@ -262,7 +278,7 @@ export function WeeklyOffPanel() {
               <Text size="sm" fw={500} mb={6}>
                 Weekly off days
               </Text>
-              <DayChips value={own.days} onChange={(days) => setOwn({ ...own, days })} />
+              <DayStates rule={own} onChange={setOwn} />
             </div>
             <TextInput label="Note" value={own.note} onChange={(e) => setOwn({ ...own, note: e.currentTarget.value })} />
             <Group justify="flex-end">

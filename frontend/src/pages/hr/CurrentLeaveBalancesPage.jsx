@@ -1,6 +1,6 @@
 import { Anchor, Button, Group, Pagination, Select, Stack, Table, Text, UnstyledButton } from '@mantine/core';
 import { IconFileDownload } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { leave as leaveApi, settings as settingsApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
@@ -161,19 +161,26 @@ function BalanceSheet({ open, onClose }) {
   const [year, setYear] = useState(null);
   const [page, setPage] = useState(1);
   const [seen, setSeen] = useState(null);
+  // The employee's own current leave year, as the server works it out (an anniversary company has one per person).
+  const [currentYear, setCurrentYear] = useState(null);
   // A new employee (or number) opened resets the choices.
   if (open && seen !== open) {
     setSeen(open);
     setTypeId(open.typeId);
     setYear(null);
+    setCurrentYear(null);
     setPage(1);
   }
   const bs = safeAdToBs(todayNpt());
-  const yearNow = leaveYearOf(bs);
+  const yearNow = currentYear ?? leaveYearOf(bs);
   const yearValue = year ?? yearNow;
-  const summary = useQuery(() => leaveApi.balanceYear(row.employee_id, yearValue), [row?.employee_id, yearValue], { enabled: !!row });
+  // Without a year chosen the server answers with the person's current leave year, and says which it is.
+  const summary = useQuery(() => leaveApi.balanceYear(row.employee_id, year ?? undefined), [row?.employee_id, year], { enabled: !!row });
+  useEffect(() => {
+    if (year === null && summary.data?.employeeId === row?.employee_id) setCurrentYear(summary.data.leaveYear);
+  }, [summary.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const log = useQuery(() => leaveApi.ledgerPage(row.employee_id, typeId, yearValue, page), [row?.employee_id, typeId, yearValue, page], {
-    enabled: !!row && !!typeId,
+    enabled: !!row && !!typeId && (year !== null || currentYear !== null),
   });
   const typeOpts = (summary.data?.types ?? []).map((t) => ({ value: t.leaveTypeId, label: t.name }));
   const lines = log.data?.ledger ?? [];
@@ -200,6 +207,11 @@ function BalanceSheet({ open, onClose }) {
               allowDeselect={false}
               w={170}
             />
+            {summary.data?.mode === 'anniversary' ? (
+              <Text size="xs" c="dimmed" pb={8}>
+                From the joining date: {summary.data.label}
+              </Text>
+            ) : null}
             <Anchor component={Link} to={`/leave/balances?employee=${row.employee_id}${typeId ? `&type=${typeId}` : ''}`} size="sm" pb={6}>
               Adjust this balance
             </Anchor>

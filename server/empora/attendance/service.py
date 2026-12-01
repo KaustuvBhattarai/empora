@@ -26,7 +26,7 @@ from empora.shifts import holiday_adjustments
 from . import repo
 from .locks import locked_through, reopened_for
 from .repo import latest_days  # noqa: F401 - the queryset of latest day versions, used by other modules
-from .weekly_off import is_weekly_off, roster_cell
+from .weekly_off import half_off_of, is_weekly_off, roster_cell
 
 log = logging.getLogger('empora.attendance')
 
@@ -131,6 +131,10 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     unscheduled = employed and shift_resolved is None and not repo.has_schedule(employee_id, local_date)
 
     weekly_off = is_weekly_off(local_date, employee['weekly_off_days'], cell)
+    # A weekday that is only a half day off (LV-15): the working day measures the other half. A holiday or a full weekly off
+    # wins, and a roster row decides the day whole.
+    half_off = None if weekly_off or holiday else half_off_of(local_date, employee['weekly_off_days'], cell)
+    half_off = f'{half_off}_half' if half_off else None
     # Rigo's Automatic Overtime Rules (PS-18): only while the company has the switch on and a rule for the day's kind.
     auto_rule = rule_for_day(employee['company_id'], policy_raw, holiday, weekly_off, local_date) if employed else None
     ctx = DayContext(
@@ -142,7 +146,10 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         # Only on a roster "Off" day with no shift at all to measure it (other days keep their inputs hash).
         rest_day=True if cell is None and shift is None and employed else None,
         # Only on a half-day leave day: where the leave splits the shift (AT-2), so other days keep their inputs hash.
-        half_day_cutoff=repo.half_day_cutoff(shift, local_date) if shift and leave.cover in ('first_half', 'second_half') else None,
+        half_day_cutoff=(repo.half_day_cutoff(shift, local_date)
+                         if shift and (leave.cover in ('first_half', 'second_half') or half_off) else None),
+        # Only on a half day off (LV-15), so every other day keeps its inputs hash.
+        half_off=half_off,
         # Only on a day of an approved trip with a shift to measure (AT-1), so other days keep their inputs hash.
         on_travel=repo.approved_travel(employee_id, local_date) if shift else None,
         # Only on a day an automatic overtime rule covers, so every other day keeps its inputs hash.

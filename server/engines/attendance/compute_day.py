@@ -117,8 +117,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
         # before a window that ends it; leave minutes not worked count toward the half-day and absent thresholds.
         leave = _short_leave_windows(ctx.short_leave, midnight, start_min, crosses_midnight, start_ms, end_ms)
         # A half-day leave is one more such window: the half of the shift on the leave side of the cut-off (AT-2).
-        half = _half_day_window(ctx, midnight, start_min, crosses_midnight, start_ms, end_ms)
-        away = leave if half is None else _merge([*leave, half])
+        halves = _half_day_windows(ctx, midnight, start_min, crosses_midnight, start_ms, end_ms)
+        away = _merge([*leave, *halves]) if halves else leave
         expected_in = start_ms
         for w in away:
             if w[0] <= expected_in + shift.grace_in_min * MIN_MS and w[1] > expected_in:
@@ -171,6 +171,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
 
     if day_type == 'working' and ctx.leave in ('first_half', 'second_half'):
         flags.append(Flag('HalfDayLeave', half=ctx.leave))
+    if day_type == 'working' and ctx.half_off in ('first_half', 'second_half'):
+        flags.append(Flag('HalfDayOff', half=ctx.half_off))
     if day_type == 'working' and ctx.on_travel:
         flags.append(Flag('Travel', trip_id=ctx.on_travel))
     if any(p.source == 'auto_clock_out' for p in punches):
@@ -233,16 +235,22 @@ def _short_leave_windows(windows: Optional[Iterable[ShortLeaveWindow]], midnight
     return _merge(out)
 
 
-def _half_day_window(ctx: DayContext, midnight: int, start_min: int, crosses_midnight: bool, start_ms: int,
-                     end_ms: int) -> Optional[list[int]]:
-    """The leave half of the shift as [from_ms, to_ms]: shift start to the cut-off for a first-half leave, the cut-off
-    to the shift end for a second-half leave. None without half-day leave or a cut-off, or when the cut-off lies
-    outside the shift (nothing is then on the leave side)."""
-    if ctx.half_day_cutoff is None or ctx.leave not in ('first_half', 'second_half'):
-        return None
+def _half_day_windows(ctx: DayContext, midnight: int, start_min: int, crosses_midnight: bool, start_ms: int,
+                      end_ms: int) -> list[list[int]]:
+    """The halves of the shift that are away, as [from_ms, to_ms]: shift start to the cut-off for a first half, the
+    cut-off to the shift end for a second half. They come from a half-day leave (AT-2) and from a half day off (LV-15).
+    Empty without either or a cut-off, or when the cut-off lies outside the shift (nothing is then on that side)."""
+    if ctx.half_day_cutoff is None:
+        return []
     cut = min(end_ms, max(start_ms, _at(ctx.half_day_cutoff, midnight, start_min, crosses_midnight)))
-    w = [start_ms, cut] if ctx.leave == 'first_half' else [cut, end_ms]
-    return w if w[1] > w[0] else None
+    out = []
+    for cover in (ctx.leave, ctx.half_off):
+        if cover not in ('first_half', 'second_half'):
+            continue
+        w = [start_ms, cut] if cover == 'first_half' else [cut, end_ms]
+        if w[1] > w[0]:
+            out.append(w)
+    return out
 
 
 def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput) -> AttendanceDay:

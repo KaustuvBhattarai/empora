@@ -133,14 +133,17 @@ def rule_tables(policy: dict) -> list[dict]:
 
 def classify(emp: dict, lo: str, hi: str) -> dict[str, dict]:
     """{date: {'kind': None | weeklyOff | publicHoliday | festivalHoliday, 'label': text}} for one person over [lo, hi].
-    A holiday on a weekly off counts as the holiday. Weekly offs follow the roster (attendance/weekly_off.py)."""
+    A holiday on a weekly off counts as the holiday. Weekly offs follow the roster (attendance/weekly_off.py). A weekday
+    that is only a half day off (LV-15) is a working day that carries `half` ('first' or 'second': the half that is off):
+    it is worth half a day of leave."""
     from empora.attendance.service import date_range
-    from empora.attendance.weekly_off import weekly_offs
+    from empora.attendance.weekly_off import half_offs, weekly_offs
     from empora.shifts.holiday_rules import holiday_map
 
     dates = date_range(lo, hi)
     eid = str(emp['id'])
     off = weekly_offs([eid], dates, weekly_off_days={eid: emp['weekly_off_days']})
+    halves = half_offs([eid], dates, weekly_off_days={eid: emp['weekly_off_days']})
     hols = holiday_map(emp['company_id'], [{'id': eid, 'gender': emp['gender']}], date.fromisoformat(lo), date.fromisoformat(hi))
     out = {}
     for d in dates:
@@ -150,9 +153,16 @@ def classify(emp: dict, lo: str, hi: str) -> dict[str, dict]:
             out[d] = {'kind': 'festivalHoliday' if fest else 'publicHoliday', 'label': rows[0].get('name_en') or 'Holiday'}
         elif off[(eid, d)]:
             out[d] = {'kind': 'weeklyOff', 'label': 'Weekly off'}
+        elif (eid, d) in halves:
+            out[d] = {'kind': None, 'label': f'Working day ({halves[(eid, d)]} half off)', 'half': halves[(eid, d)]}
         else:
             out[d] = {'kind': None, 'label': 'Working day'}
     return out
+
+
+def weight(cal: dict, d: str) -> float:
+    """How much of a day a working day is worth as leave: half on a half day off, else one."""
+    return 0.5 if cal[d].get('half') else 1
 
 
 def exception_dates(company_id, employee_id, lo: str, hi: str) -> set[str]:

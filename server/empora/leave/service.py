@@ -252,6 +252,9 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
         cal = sandwich.classify(emp, from_, to)
         if cal[from_]['kind'] is not None:
             raise BadRequestError(f'{from_} is not a working day')
+        # The half that is already the weekly off cannot be taken as leave (LV-15).
+        if cal[from_].get('half') and cal[from_]['half'] == ('first' if half_day == 'first_half' else 'second'):
+            raise BadRequestError(f"{from_} is already a half day off in the {cal[from_]['half']} half")
         label = 'First half' if half_day == 'first_half' else 'Second half'
         return {'days': 0.5, 'workingDays': [from_], 'excludedDays': [], 'chargedOffDays': [], 'sandwichApplied': False,
                 'explanation': 'Half day will be deducted', 'clubbing': _clubbing(cal, [from_], set(), label),
@@ -265,7 +268,9 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
     non_working = [d for d in rng if cal[d]['kind'] is not None]
     if not event and not working:
         raise BadRequestError('the selected range contains no working days')
-    block = len(rng) if event else len(working)
+    # A half day off is a working day worth half a day (LV-15); that is the length the sandwich rule weighs.
+    half_off_days = [d for d in working if cal[d].get('half')]
+    block = len(rng) if event else len(working) - 0.5 * len(half_off_days)
     inside: list[str] = []
     if event:
         inside = [d for d in non_working if d not in skip]
@@ -300,7 +305,13 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
                 'chargedOffDays': charged, 'exceptionDays': excepted, 'sandwichApplied': bool(outside),
                 'clubbing': clubbing, 'rules': rules,
                 'explanation': f"{len(rng) - len(kept)} calendar day(s) of {t['name_en']}{extra}"}
-    days = len(working) + len(inside) + len(outside)
+    days = len(working) - 0.5 * len(half_off_days) + len(inside) + len(outside)
+    # The off half of a half day off between leave days is charged like a weekly off between them (half a day).
+    if not event and half_off_days:
+        first, last = working[0], working[-1]
+        off_halves = [d for d in half_off_days if first < d < last and d not in skip
+                      and sandwich.charges(policy, 'weeklyOff', 'between', block)]
+        days += 0.5 * len(off_halves)
     if charged:
         explanation = (f'{days} day(s) will be deducted: {len(working)} working day(s) and {len(charged)} weekly-off/holiday '
                        'day(s) counted as leave (sandwich policy)')
@@ -480,6 +491,7 @@ def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool
             continue
         policy = sandwich.policy_of(owner_head, sandwich_policy)
         mine = leave_days if leave_days is not None else len(working_days_between(emp, from_, to)[0])
+        mine -= 0.5 * sum(1 for d in sandwich.classify(emp, from_, to).values() if d.get('half'))
         length = mine + num(a['days_requested'])
         if not all(sandwich.charges(policy, cal[d]['kind'], 'between', length) for d in gap):
             continue
