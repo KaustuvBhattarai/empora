@@ -76,6 +76,7 @@ export default function MyAllowancesPage() {
         ]}
       />
       <AllowanceRequestDrawer
+        pastDays={q.data?.pastDatedDays ?? null}
         opened={asking}
         onClose={() => setAsking(false)}
         onSaved={() => {

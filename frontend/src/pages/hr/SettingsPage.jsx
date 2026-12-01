@@ -168,6 +168,21 @@ function AttendanceRules({ value, onSaved }) {
         >
           {n('otPastDatedDays', { min: 0, max: 90, suffix: ' days' }, 7)}
         </SettingRow>
+        <SettingRow
+          label="Allowances can be requested for the last"
+          description="How far back employees may ask for an allowance themselves. Leave empty for no limit. Payroll staff can enter older days."
+        >
+          <NumberInput
+            w={CONTROL_W}
+            min={0}
+            max={90}
+            suffix=" days"
+            placeholder="No limit"
+            value={p.allowancePastDatedDays ?? ''}
+            onChange={(v) => setP({ ...p, allowancePastDatedDays: v === '' || v === null ? null : Number(v) })}
+            aria-label="allowancePastDatedDays"
+          />
+        </SettingRow>
         <SettingRow label="Overtime pay">
           <Locked cite="Labour Act Sec 31(1)">1.5 times basic</Locked>
         </SettingRow>
@@ -784,6 +799,20 @@ export default function SettingsPage() {
                     { value: 'row', label: 'Left to right' },
                     { value: 'column', label: 'Top to bottom' },
                   ],
+                },
+                {
+                  key: 'femaleRebateAll',
+                  label: 'Female rebate for all female employees',
+                  type: 'boolean',
+                  default: false,
+                  hint: 'The 10% tax rebate for every woman paid only a salary, couple filers too. Off: a woman filing as a couple gets none.',
+                },
+                {
+                  key: 'allowNegativeNet',
+                  label: 'Allow negative net salary',
+                  type: 'boolean',
+                  default: false,
+                  hint: 'On: deductions, tax and loan instalments are taken in full, even when they come to more than the pay. Off: each is cut to the pay left, so net pay is never below zero.',
                 },
                 {
                   key: 'addOnTaxRecovery',

@@ -9,9 +9,28 @@ from django.db.models.functions import Now
 from .base import CompanyQuerySet
 
 
+class BankFileQuerySet(CompanyQuerySet):
+    """A salary batch belongs to its pay run's company; an expense batch (PP-26) has no run and names its company."""
+
+    def for_company(self, company_id):
+        if company_id is None:
+            return self.none()
+        return self.filter(models.Q(run__in=PayrollRun.objects.for_company(company_id).values('id'))
+                           | models.Q(run__isnull=True, company_id=company_id))
+
+    def for_companies(self, company_ids):
+        ids = list(company_ids)
+        if not ids:
+            return self.none()
+        return self.filter(models.Q(run__in=PayrollRun.objects.for_companies(ids).values('id'))
+                           | models.Q(run__isnull=True, company_id__in=ids))
+
+
 class BankFile(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
-    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='bank_files')
+    # A salary batch is made from a locked run; an expense batch (PP-26) from expense claims, with its company instead.
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='bank_files', blank=True, null=True)
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+', blank=True, null=True)
     bank_code = models.TextField()
     format = models.TextField()
     filename = models.TextField()
@@ -33,7 +52,7 @@ class BankFile(models.Model):
     status_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'run__company'
-    objects = CompanyQuerySet.as_manager()
+    objects = BankFileQuerySet.as_manager()
 
     class Meta:
         db_table = 'bank_file'
@@ -1263,6 +1282,10 @@ class FestivalRule(models.Model):
     divisor_days = models.IntegerField(db_default=365)
     min_days = models.IntegerField(db_default=0)
     deduct_unpaid = models.BooleanField(db_default=False)
+    # Absent days deducted (Rigo's "Absent days"); NULL on rules saved before the choice existed: as deduct_unpaid.
+    deduct_absent = models.BooleanField(blank=True, null=True)
+    # Stop Payment days deducted (PP-5's stops in force inside the days counted).
+    deduct_stop_pay = models.BooleanField(db_default=False)
     exclude_leaving_before = models.BooleanField(db_default=True)
     category_ids = ArrayField(models.UUIDField(), db_default=[])
     pay_mode = models.TextField(choices=[('with_salary', 'With the salary'), ('separate', 'Paid separately')], db_default='separate')

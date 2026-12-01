@@ -147,6 +147,8 @@ class ExpensePayout(models.Model):
     paid_at = models.DateTimeField(blank=True, null=True)
     parent_payout = models.ForeignKey('self', models.DO_NOTHING, related_name='expense_payouts_as_parent_payout', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # The expense bank batch that paid it outside payroll (PP-26; status cash, "paid outside payroll").
+    bank_file = models.ForeignKey('BankFile', models.DO_NOTHING, related_name='expense_payouts', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

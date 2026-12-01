@@ -50,6 +50,11 @@ def bank_file_aad(run_id: str, checksum: str) -> str:
     return f'bank_file:{run_id}:{checksum}'
 
 
+def bank_file_aad_of(run_id, company_id, checksum: str) -> str:
+    """The AAD of a stored bank file: its run's for a salary batch, its company's for an expense batch (PP-26)."""
+    return bank_file_aad(str(run_id), checksum) if run_id else f'bank_file:expense:{company_id}:{checksum}'
+
+
 def _require(user: AuthUser) -> str:
     """The payroll roles (hr, payroll_admin) pay salaries, so they see the account numbers the sheet carries."""
     from .compliance import _require_hr
@@ -209,14 +214,16 @@ def create_bank_file(user: AuthUser, run_id: str, body: dict) -> tuple[dict, boo
 def bank_file_download(user: AuthUser, file_id: str) -> tuple[str, str]:
     company_id = _require(user)
     f = (BankFile.objects.for_company(company_id).filter(pk=parse_uuid(file_id))
-         .values('id', 'run_id', 'bank_code', 'filename', 'content', 'content_enc', 'checksum').first())
+         .values('id', 'run_id', 'company_id', 'bank_code', 'filename', 'content', 'content_enc', 'checksum').first())
     if not f:
         raise NotFoundError('bank file not found')
-    text = (field_cipher().decrypt(bytes(f['content_enc']), bank_file_aad(str(f['run_id']), f['checksum']))
+    text = (field_cipher().decrypt(bytes(f['content_enc']), bank_file_aad_of(f['run_id'], f['company_id'], f['checksum']))
             if f['content_enc'] is not None else (f['content'] or ''))
-    audit('download', 'bank_file', actor_id=user.id, row_id=str(f['id']), after={'runId': str(f['run_id']), 'bank': f['bank_code']})
+    audit('download', 'bank_file', actor_id=user.id, row_id=str(f['id']),
+          after={'runId': str(f['run_id']) if f['run_id'] else None, 'bank': f['bank_code']})
     return f['filename'], text
 
 
-__all__ = ['transfer_sheet', 'transfer_rows', 'list_bank_files', 'create_bank_file', 'bank_file_download', 'bank_file_aad']
+__all__ = ['transfer_sheet', 'transfer_rows', 'list_bank_files', 'create_bank_file', 'bank_file_download', 'bank_file_aad',
+           'bank_file_aad_of']
 _ = Employee  # the employee fields this module reads: bank_code, bank_account_enc, bank_account_last4

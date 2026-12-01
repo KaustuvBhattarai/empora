@@ -1,8 +1,8 @@
 """
 Bank transfer history (docs/rigo-parity/07-payroll-processing.md PP-26; Rigo's Fund Transfer History).
 
-Every stored bank file (transfer.create_bank_file: the Bank Pay sheet of one bank for a locked run) is a transfer
-batch. The history lists them with Rigo's fields: Category (Monthly salary or Expense claim), Type (Single for one
+Every stored bank file is a transfer batch: the Bank Pay sheet of one bank for a locked run
+(transfer.create_bank_file, Monthly salary) or for approved expense claims (expense_transfer, Expense claim). The history lists them with Rigo's fields: Category (Monthly salary or Expense claim), Type (Single for one
 person, Batch for more), the run, bank, rows and amount, who made it and when, and the status (Processing, Success,
 Failed or Partial Transfer). No bank is connected yet (PR-24), so HR records the bank's answer by hand, with a note;
 each change is in the audit log.
@@ -33,7 +33,7 @@ RUN_TYPE = {'regular': 'Monthly salary', 'final_settlement': 'Final settlement',
 
 def _row(f: dict) -> dict:
     run = (f"{RUN_TYPE.get(f['run_type'], f['run_type'])}, {bs_month_name(f['bs_year'], f['bs_month'])}"
-           if f.get('bs_year') else '')
+           if f.get('bs_year') else 'Outside payroll' if f['category'] == 'expense' else '')
     return {'id': str(f['id']), 'category': f['category'], 'categoryLabel': CATEGORY[f['category']],
             'type': '' if f['rows'] is None else ('Single' if f['rows'] == 1 else 'Batch'),
             'runId': str(f['run_id']) if f['run_id'] else None, 'run': run, 'bank': f['bank_code'], 'filename': f['filename'],
