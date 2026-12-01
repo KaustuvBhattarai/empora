@@ -213,6 +213,12 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('salary_revision', 'Salary revision note'),
     RequestType('confirmation', 'Confirmation'),
     RequestType('rehire', 'Rejoining'),
+    # Rigo's level, functional title, status, unit and location events (AD-13), each with its own chain like the rest.
+    RequestType('level_change', 'Level change'),
+    RequestType('functional_title_change', 'Functional title change'),
+    RequestType('status_change', 'Status change'),
+    RequestType('unit_transfer', 'Unit transfer'),
+    RequestType('location_transfer', 'Location transfer'),
     RequestType('separation', 'Exit (recorded by HR)'),
     RequestType('termination', 'Termination'),
     RequestType('disciplinary_decision', 'Disciplinary decision'),

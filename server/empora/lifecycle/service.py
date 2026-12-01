@@ -486,7 +486,8 @@ def clearance_blockers(exit_id: str, employee_id: str) -> dict:
 def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool = False) -> None:
     """Finish an exit: the employee becomes exited (sign-in already stops after the last working day)."""
     ex = (EmployeeExit.objects.select_for_update().filter(pk=exit_id)
-          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason', 'without_settlement').first())
+          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason', 'reason_category', 'without_settlement')
+          .first())
     if not ex:
         raise NotFoundError('exit not found')
     if ex['status'] != ExitStatus.ACCEPTED:
@@ -516,7 +517,8 @@ def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool =
     Employee.objects.filter(pk=employee_id).update(status=Employee.Status.EXITED, exit_date=ex['accepted_lwd'], updated_at=Now())
     audit('complete_exit', 'employee_exit', actor_id=actor_id, row_id=str(exit_id), after={'skippedTasks': b['openTasks']})
     log_career_event(company_id=str(ex['company_id']), employee_id=employee_id, kind='separation', effective_date=ex['accepted_lwd'],
-                     details={'separationType': ex['kind']}, note=ex['reason'], actor_id=actor_id)
+                     details={'separationType': ex['kind'], **({'reason': ex['reason_category']} if ex['reason_category'] else {})},
+                     note=ex['reason'], actor_id=actor_id)
 
 
 BS_MONTHS = ['Baishakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra']

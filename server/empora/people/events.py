@@ -38,8 +38,8 @@ ReqStatus = ProfileChangeRequest.Status
 CATEGORIES = {
     'hire': ('Hire', (Kind.HIRE, Kind.REHIRE)),
     'position': ('Position change', (Kind.PROMOTION, Kind.DESIGNATION_CHANGE, Kind.GRADE_CHANGE, Kind.EMPLOYMENT_TYPE_CHANGE,
-                                     Kind.CONFIRMATION)),
-    'transfer': ('Transfer', (Kind.TRANSFER, Kind.MANAGER_CHANGE)),
+                                     Kind.CONFIRMATION, Kind.LEVEL_CHANGE, Kind.FUNCTIONAL_TITLE_CHANGE, Kind.STATUS_CHANGE)),
+    'transfer': ('Transfer', (Kind.TRANSFER, Kind.MANAGER_CHANGE, Kind.UNIT_TRANSFER, Kind.LOCATION_TRANSFER)),
     'salary': ('Salary change', (Kind.SALARY_REVISION,)),
     'assignment': ('Assignment', (Kind.ACTING, Kind.DEPUTATION)),
     'leave': ('Long term leave of absence', (Kind.LEAVE_OF_ABSENCE,)),

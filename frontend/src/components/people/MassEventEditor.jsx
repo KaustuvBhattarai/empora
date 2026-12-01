@@ -3,8 +3,22 @@ import { IconDownload, IconTrash, IconUpload } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { employees as empApi } from '../../api';
 import { people } from '../../api/people';
+import { workforce } from '../../api/workforce';
+import { listChoices } from '../../lib/careerEvents';
 import { fmtAd, todayNpt } from '../../lib/format';
-import { CATEGORIES, addRow, batchBody, batchForm, canSave, categoryOf, fieldsOf, kindsOf, rowMessages } from '../../lib/massEvents';
+import {
+  CATEGORIES,
+  addRow,
+  batchBody,
+  batchForm,
+  batchReason,
+  canSave,
+  canSubmit,
+  categoryOf,
+  fieldsOf,
+  kindsOf,
+  rowMessages,
+} from '../../lib/massEvents';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DateField } from '../BsDatePicker';
@@ -25,20 +39,31 @@ const HEADING = {
   branchId: 'New branch',
   orgUnitId: 'New department',
   managerId: 'New manager',
+  jobLevel: 'New level',
+  functionalTitle: 'New functional title',
+  workerCategoryId: 'New job status',
+  businessUnit: 'New unit',
+  workLocation: 'New location',
 };
+// Typed values and their longest text; a level, unit or location is typed only while its list is empty.
+const TYPED = { grade: 40, functionalTitle: 120, jobLevel: 80, businessUnit: 120, workLocation: 120 };
 
 /** One value of a row, as the single event's form asks for it. */
 function RowField({ name, value, onChange, options }) {
   const common = { size: 'xs', 'aria-label': HEADING[name], miw: 150 };
-  if (name === 'grade')
-    return <TextInput {...common} maxLength={40} value={value ?? ''} onChange={(e) => onChange(e.currentTarget.value)} />;
   const data = {
     designationId: options.designations,
     employmentType: EMPLOYMENT,
     branchId: options.branches,
     orgUnitId: options.units,
     managerId: options.people,
+    workerCategoryId: options.categories,
+    jobLevel: options.levels,
+    businessUnit: options.businessUnits,
+    workLocation: options.locations,
   }[name];
+  if (TYPED[name] && !data?.length)
+    return <TextInput {...common} maxLength={TYPED[name]} value={value ?? ''} onChange={(e) => onChange(e.currentTarget.value)} />;
   return <Select {...common} searchable clearable data={data ?? []} value={value ?? null} onChange={(v) => onChange(v)} />;
 }
 
@@ -55,6 +80,13 @@ export function MassEventEditor({ opened, batchId, makerChecker, onClose, onSave
   const [problems, setProblems] = useState([]);
   const structure = useQuery(() => people.structure(), [], { enabled: opened });
   const staff = useQuery(() => empApi.list({ status: 'active' }), [], { enabled: opened });
+  // The lists the level, status, unit and location events pick from (AD-13), and the catalogue's reasons.
+  const levels = useQuery(() => people.listItems('levels'), [], { enabled: opened });
+  const businessUnits = useQuery(() => people.listItems('business-units'), [], { enabled: opened });
+  const locations = useQuery(() => people.listItems('locations'), [], { enabled: opened });
+  const categories = useQuery(() => workforce.categories(), [], { enabled: opened });
+  const reasons = useQuery(() => people.eventReasons({ kind: f.kind }), [f.kind], { enabled: opened && !!f.kind });
+  const reason = batchReason(f, reasons.data?.reasons);
   useEffect(() => {
     if (!opened) return;
     setMessages({});
@@ -80,8 +112,12 @@ export function MassEventEditor({ opened, batchId, makerChecker, onClose, onSave
       branches: (structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en })),
       units: (structure.data?.units ?? []).map((u) => ({ value: u.id, label: u.name_en })),
       people: (staff.data?.employees ?? []).map((e) => ({ value: e.id, label: `${e.name_en} (${e.emp_code})` })),
+      categories: (categories.data?.categories ?? []).filter((c) => c.active).map((c) => ({ value: c.id, label: c.name_en })),
+      levels: listChoices(levels.data?.items),
+      businessUnits: listChoices(businessUnits.data?.items),
+      locations: listChoices(locations.data?.items),
     }),
-    [structure.data, staff.data],
+    [structure.data, staff.data, categories.data, levels.data, businessUnits.data, locations.data],
   );
   const fields = fieldsOf(f.kind);
   const category = categoryOf(f.kind);
@@ -172,7 +208,19 @@ export function MassEventEditor({ opened, batchId, makerChecker, onClose, onSave
               : {})}
           />
         </Group>
-        <TextInput label="Reason" maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.currentTarget.value })} />
+        {reason.options.length ? (
+          <Select
+            label="Reason"
+            required
+            searchable
+            data={reason.options}
+            value={reason.selected}
+            onChange={(v) => setF({ ...f, reason: reason.options.find((o) => o.value === v)?.label ?? '' })}
+            description="Needed to submit; a draft can be saved without it."
+          />
+        ) : (
+          <TextInput label="Reason" maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.currentTarget.value })} />
+        )}
         <Group justify="space-between" align="flex-end" wrap="wrap">
           <Select
             label="Add employee"
@@ -316,7 +364,7 @@ export function MassEventEditor({ opened, batchId, makerChecker, onClose, onSave
             <Button variant="default" onClick={() => void saveDraft()} loading={busy === 'draft'} disabled={!canSave(f)}>
               Save as draft
             </Button>
-            <Button onClick={() => void submit()} loading={busy === 'submit'} disabled={!canSave(f) || !f.rows.length}>
+            <Button onClick={() => void submit()} loading={busy === 'submit'} disabled={!canSubmit(f, reason)}>
               {makerChecker === false ? 'Submit and apply' : 'Submit for approval'}
             </Button>
           </Group>

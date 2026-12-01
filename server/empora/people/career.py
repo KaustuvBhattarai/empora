@@ -36,6 +36,8 @@ CAREER_LABEL = {
     'employment_type_change': 'Employment type changed', 'salary_revision': 'Salary revised',
     'separation': 'Left the company', 'rehire': 'Rejoined', 'note': 'Note',
     'suspension': 'Suspended', 'leave_of_absence': 'Leave of absence', 'acting': 'Acting assignment', 'deputation': 'Deputation',
+    'level_change': 'Level changed', 'functional_title_change': 'Functional title changed', 'status_change': 'Job status changed',
+    'unit_transfer': 'Unit changed', 'location_transfer': 'Location changed',
 }
 
 # Temporary or record-only events: logged on the timeline, never applied to the permanent record.
@@ -47,7 +49,21 @@ RECORD_KINDS = frozenset({Kind.HIRE, Kind.NOTE, Kind.SALARY_REVISION})
 # different HR user's approval (SEC-C-03, people.service.record_career). A manager change is one too (it decides who
 # approves the person's leave and sees their reviews). Notes, hires and temporary assignments are not.
 FOUR_EYES_KINDS = frozenset({Kind.PROMOTION, Kind.TRANSFER, Kind.DESIGNATION_CHANGE, Kind.GRADE_CHANGE, Kind.MANAGER_CHANGE,
-                             Kind.EMPLOYMENT_TYPE_CHANGE, Kind.SALARY_REVISION, Kind.CONFIRMATION, Kind.SEPARATION, Kind.REHIRE})
+                             Kind.EMPLOYMENT_TYPE_CHANGE, Kind.SALARY_REVISION, Kind.CONFIRMATION, Kind.SEPARATION, Kind.REHIRE,
+                             Kind.LEVEL_CHANGE, Kind.FUNCTIONAL_TITLE_CHANGE, Kind.STATUS_CHANGE, Kind.UNIT_TRANSFER,
+                             Kind.LOCATION_TRANSFER})
+
+# The level, unit and location: texts of the employee record that an event dates on the placement (employee_assignment,
+# migration 0310). The detail key of each, and its column on both tables. A period's NULL means "as on the employee
+# record"; '' means none. The functional title is the record's only (employee.functional_title): its event sets it there
+# when the event applies, on its date.
+JOB_COLUMNS = {'jobLevel': 'job_level', 'businessUnit': 'business_unit', 'workLocation': 'work_location'}
+# What each of Rigo's single-change events needs (AD-13): the detail, and the message when it is missing.
+_NEEDS = {Kind.LEVEL_CHANGE: ('jobLevel', 'choose the new level'),
+          Kind.FUNCTIONAL_TITLE_CHANGE: ('functionalTitle', 'enter the new functional title'),
+          Kind.STATUS_CHANGE: ('workerCategoryId', 'choose the new job status'),
+          Kind.UNIT_TRANSFER: ('businessUnit', 'choose the new unit'),
+          Kind.LOCATION_TRANSFER: ('workLocation', 'choose the new location')}
 
 EMPLOYMENT = {'regular': 'Regular', 'work_based': 'Work-based', 'time_based': 'Time-based', 'casual': 'Casual', 'part_time': 'Part-time'}
 _EVENT_COLS = ('id', 'company_id', 'employee_id', 'kind', 'effective_date', 'details', 'before', 'note', 'status', 'applied_at',
@@ -124,6 +140,9 @@ def _check_refs(company_id: str, employee_id: str, kind: str, d: dict) -> None:
         need(bool(d.get('employmentType')), 'choose the new employment type')
     elif kind == Kind.SEPARATION:
         need(bool(d.get('separationType')), 'choose the type of separation')
+    elif kind in _NEEDS:
+        key, msg = _NEEDS[kind]
+        need(bool(d.get(key)), msg)
     if kind == Kind.REHIRE:
         assert_may_rehire(company_id, employee_id, requests=False)
 
@@ -192,14 +211,36 @@ def log_career_event(*, company_id: str, employee_id: str, kind: str, effective_
                                created_by_id=actor_id)
 
 
+def _job_value(dated, own):
+    """A level, unit or location in force: the period's own when it has one, else the record's."""
+    v = own if dated is None else dated
+    return v or None
+
+
 def _snapshot(employee_id: str, on_date: date) -> dict:
-    """The employee's permanent record and their assignment on a date (a LEFT JOIN on the period covering it)."""
-    return (Employee.objects.filter(pk=employee_id)
-            .annotate(asg=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=on_date)))
-            .values('designation', 'designation_ref_id', 'grade', 'status', 'exit_date', 'confirmed_on', 'job_level', 'work_location',
-                    branch_id=F('asg__branch_id'), org_unit_id=F('asg__org_unit_id'), manager_id=F('asg__manager_id'),
-                    employment_type=F('asg__employment_type'), worker_category_id=F('asg__worker_category_id'))
-            .get())
+    """The employee's permanent record and their assignment on a date (a LEFT JOIN on the period covering it). The
+    level, unit and location are the ones in force on the date."""
+    row = (Employee.objects.filter(pk=employee_id)
+           .annotate(asg=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=on_date)))
+           .values('designation', 'designation_ref_id', 'grade', 'status', 'exit_date', 'confirmed_on', 'functional_title',
+                   *JOB_COLUMNS.values(), branch_id=F('asg__branch_id'), org_unit_id=F('asg__org_unit_id'), manager_id=F('asg__manager_id'),
+                   employment_type=F('asg__employment_type'), worker_category_id=F('asg__worker_category_id'),
+                   **{f'asg_{c}': F(f'asg__{c}') for c in JOB_COLUMNS.values()})
+           .get())
+    for c in JOB_COLUMNS.values():
+        row[c] = _job_value(row.pop(f'asg_{c}'), row[c])
+    return row
+
+
+def job_on(company_id: str, employee_ids, on: date) -> dict[str, dict]:
+    """{employee_id: {job_level, business_unit, work_location}} in force on a date (payroll keeps them with the
+    payslip): the placement's value where an event dated it, else the employee record's."""
+    ids = [str(i) for i in employee_ids]
+    cols = tuple(JOB_COLUMNS.values())
+    dated = {str(r['employee_id']): r for r in EmployeeAssignment.objects.for_company(company_id)
+             .filter(employee_id__in=ids, valid__contains=on).values('employee_id', *cols)}
+    return {str(r['id']): {c: _job_value((dated.get(str(r['id'])) or {}).get(c), r[c]) for c in cols}
+            for r in Employee.objects.for_company(company_id).filter(pk__in=ids).values('id', *cols)}
 
 
 def _carried_cols() -> tuple[str, ...]:
@@ -220,7 +261,7 @@ def split_assignment(employee_id: str, from_: date, changes: dict, *, new_period
     """
     periods = EmployeeAssignment.objects.filter(employee_id=employee_id)
     extra = _carried_cols()
-    c = periods.filter(valid__contains=from_).values(*_ASSIGNMENT_COLS, *extra).first()
+    c = periods.filter(valid__contains=from_).values(*_ASSIGNMENT_COLS, *extra, *JOB_COLUMNS.values()).first()
     if not c:
         # Nothing covers the date (e.g. before the first assignment): open a period up to the next one, if any.
         nxt = (periods.filter(valid__startswith__gt=from_).order_by('valid__startswith')
@@ -231,7 +272,8 @@ def split_assignment(employee_id: str, from_: date, changes: dict, *, new_period
             employment_type=changes.get('employment_type') or EmployeeAssignment.EmploymentType.REGULAR,
             **{k: changes[k] for k in extra if k in changes})
         return
-    merged = {k: (changes[k] if k in changes else c[k]) for k in ('branch_id', 'org_unit_id', 'manager_id', *extra)}
+    keep = ('branch_id', 'org_unit_id', 'manager_id', *extra, *JOB_COLUMNS.values())
+    merged = {k: (changes[k] if k in changes else c[k]) for k in keep}
     merged['employment_type'] = changes.get('employment_type') or c['employment_type']
     # Nothing actually changes: no new history period (audit 04 §13 A1).
     if not new_period and all(_s(merged[k]) == _s(c[k]) for k in merged):
@@ -242,6 +284,45 @@ def split_assignment(employee_id: str, from_: date, changes: dict, *, new_period
     periods.filter(valid__contains=from_).update(valid=DateRange(c['valid'].lower, from_))
     EmployeeAssignment.objects.create(employee_id=employee_id, valid=DateRange(from_, c['valid'].upper),
                                       probation_end=c['probation_end'], **merged)
+
+
+def _cut(company_id: str, employee_id: str, at: date) -> None:
+    """Cut the period covering `at` in two at `at`, both keeping every value."""
+    cols = [f.attname for f in EmployeeAssignment._meta.local_concrete_fields
+            if f.attname not in ('employee_id', 'valid') and not f.attname.startswith('pk')]
+    periods = EmployeeAssignment.objects.for_company(company_id).filter(employee_id=employee_id)
+    c = periods.filter(valid__contains=at).values('valid', *cols).first()
+    if not c or c['valid'].lower == at:
+        return
+    periods.filter(valid=c['valid']).update(valid=DateRange(c['valid'].lower, at))
+    EmployeeAssignment.objects.create(employee_id=employee_id, valid=DateRange(at, c['valid'].upper), **{k: c[k] for k in cols})
+
+
+def date_job_column(company_id: str, employee_id: str, eff: date, col: str, value: str, own: str | None) -> bool:
+    """
+    Give the placement the level, unit or location `value` (column `col`) from `eff`.
+
+    - `eff` in the periods that follow the employee record (the column is NULL there): the periods before `eff` keep,
+      as their own value, what was in force (`own`, the record's; '' for none), and the record takes the new value from
+      there on. Returns True: the caller updates the employee record.
+    - `eff` in an earlier period with a value of its own (a later change is already recorded): the value holds from
+      `eff` until that change. Returns False: the record keeps the later value.
+    - No period covers `eff`: only the record changes (True).
+    """
+    periods = EmployeeAssignment.objects.for_company(company_id).filter(employee_id=employee_id)
+    c = periods.filter(valid__contains=eff).values('valid', col).first()
+    if c is None:
+        return True
+    _cut(company_id, employee_id, eff)
+    if c[col] is None:
+        periods.filter(valid__startswith__lt=eff, **{f'{col}__isnull': True}).update(**{col: own or ''})
+        return True
+    old = c[col]
+    for p in periods.filter(valid__startswith__gte=eff).order_by('valid__startswith').values('valid', col):
+        if p[col] != old:
+            break
+        periods.filter(valid=p['valid']).update(**{col: value})
+    return False
 
 
 def _s(v) -> str | None:
@@ -281,11 +362,8 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
             assignment['employment_type'] = d['employmentType']
         if d.get('workerCategoryId'):
             assignment['worker_category_id'] = d['workerCategoryId']
-        if d.get('jobLevel'):
-            emp_sets['job_level'] = d['jobLevel']
-            emp_sets['job_level_since'] = eff
-        if d.get('workLocation'):
-            emp_sets['work_location'] = d['workLocation']
+        if d.get('functionalTitle'):
+            emp_sets['functional_title'] = d['functionalTitle']
     if e['kind'] == Kind.CONFIRMATION:
         emp_sets['confirmed_on'] = eff
     if e['kind'] == Kind.SEPARATION:
@@ -299,6 +377,16 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
     # Sign-in ends by itself once the exit date has passed (auth checks employee.exit_date).
     if assignment or e['kind'] == Kind.REHIRE:
         split_assignment(e['employee_id'], eff, assignment, new_period=e['kind'] == Kind.REHIRE)
+    jobs = {col: d[key] for key, col in JOB_COLUMNS.items() if d.get(key)} if e['kind'] not in TEMPORARY_KINDS else {}
+    if jobs:
+        # The level, unit and location are dated on the placement; the record holds the latest.
+        people = Employee.objects.for_company(e['company_id']).filter(pk=e['employee_id'])
+        own = people.values(*JOB_COLUMNS.values()).get()
+        rec = {col: v for col, v in jobs.items() if date_job_column(e['company_id'], e['employee_id'], eff, col, v, own[col])}
+        if 'job_level' in rec:
+            rec['job_level_since'] = eff
+        if rec:
+            people.update(**rec, updated_at=Now())
     if e['kind'] == Kind.REHIRE:
         # The exit the person comes back from shows "Rehired" with the date (EV-11).
         last = (EmployeeExit.objects.for_company(e['company_id'])
@@ -317,6 +405,8 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
     push('grade', 'Grade', before['grade'], after['grade'])
     push('job_level', 'Level', before['job_level'], after['job_level'])
     push('work_location', 'Location', before['work_location'], after['work_location'])
+    push('functional_title', 'Functional title', before['functional_title'], after['functional_title'])
+    push('business_unit', 'Unit', before['business_unit'], after['business_unit'])
     push('worker_category_id', 'Job status', _name(WorkerCategory, before['worker_category_id']),
          _name(WorkerCategory, after['worker_category_id']))
     for col, label, model in (('branch_id', 'Branch', Branch), ('org_unit_id', 'Department', OrgUnit), ('manager_id', 'Manager', Employee)):
@@ -359,7 +449,8 @@ _DETAIL_LINES = (
     ('separationType', 'Separation type', None, None), ('revisionPercent', 'Revision (%)', None, None),
     ('reason', 'Reason', None, None), ('endDate', 'Until', None, None),
     ('jobLevel', 'Level', 'job_level', None), ('workerCategoryId', 'Job status', 'worker_category_id', WorkerCategory),
-    ('workLocation', 'Location', 'work_location', None), ('letterNumber', 'Letter number', None, None),
+    ('workLocation', 'Location', 'work_location', None), ('functionalTitle', 'Functional title', 'functional_title', None),
+    ('businessUnit', 'Unit', 'business_unit', None), ('letterNumber', 'Letter number', None, None),
     ('letterDate', 'Letter date', None, None),
 )
 
@@ -453,6 +544,16 @@ def career_sentence(kind: str, s: dict) -> str:
         return 'Your branch or department has changed. See your profile for details.'
     if kind == Kind.MANAGER_CHANGE:
         return 'Your manager has changed. See your profile for details.'
+    if kind == Kind.LEVEL_CHANGE:
+        return f"Your level is now {s['job_level'] or '—'}."
+    if kind == Kind.FUNCTIONAL_TITLE_CHANGE:
+        return f"Your functional title is now {s['functional_title'] or '—'}."
+    if kind == Kind.STATUS_CHANGE:
+        return 'Your job status has changed. See your profile for details.'
+    if kind == Kind.UNIT_TRANSFER:
+        return f"Your unit is now {s['business_unit'] or '—'}."
+    if kind == Kind.LOCATION_TRANSFER:
+        return f"Your work location is now {s['work_location'] or '—'}."
     return 'Your employment record was updated.'
 
 

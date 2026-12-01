@@ -29,6 +29,15 @@ from .serializers import EventReasonIn, EventTypeIn
 
 REASON_CSV_COLUMNS = ('Event', 'Event Reason')
 CSV_LIMIT = 2000
+# Rigo's event names (its Events and Event Reasons master) for the kinds Empora names otherwise, so an export of Rigo's
+# reasons loads as it is. Branch and department transfers are one Empora transfer; the three ways of leaving are one
+# separation with its type.
+RIGO_EVENT_NAMES = {
+    'direct hire': 'hire', 'job title change': 'designation_change', 'pay review': 'salary_revision',
+    'branch transfer': 'transfer', 'department transfer': 'transfer', 'unpaid leave': 'leave_of_absence',
+    'disciplinary action': 'suspension', 'resignation': 'separation', 'termination': 'separation',
+    'retirement': 'separation',
+}
 
 
 def _label(kind: str) -> str:
@@ -175,6 +184,35 @@ def resolve_reason(company_id: str, kind: str, reason_id: str) -> str:
     return r['text']
 
 
+def has_reasons(company_id: str, kind: str) -> bool:
+    """Whether the catalogue offers reasons (switched on) for this kind of event."""
+    return CareerEventReason.objects.for_company(company_id).filter(kind=kind, active=True).exists()
+
+
+def pick_reason(company_id: str, kind: str, *, reason_id=None, text: str | None = None, required: bool = False) -> str | None:
+    """
+    The reason of a new event of `kind`, as the text kept on it (CH-6, AD-13). When the catalogue has reasons for the
+    kind, the reason is one of them: `reason_id`, or `text` naming one (case and outer spaces aside). Free text is then
+    refused, and so is no reason at all when `required` (Rigo: "A reason must be chosen"). A kind with no reasons takes
+    `text` as typed, or none.
+    """
+    if reason_id:
+        return resolve_reason(company_id, kind, str(reason_id))
+    text = (text or '').strip() or None
+    live = {t.strip().lower(): t for t in CareerEventReason.objects.for_company(company_id).filter(kind=kind, active=True)
+            .values_list('text', flat=True)}
+    if not live:
+        return text
+    if text is None:
+        if required:
+            raise BadRequestError('a reason must be chosen')
+        return None
+    found = live.get(text.lower())
+    if found is None:
+        raise BadRequestError('choose a reason from the list')
+    return found
+
+
 def import_reasons(user: AuthUser, body: dict) -> dict:
     """POST /people/event-reasons/import {csv, dryRun}: Rigo's reasons from a CSV with the columns Event and Event Reason
     (the event as named in Empora, for example Promotion). Reasons already there are skipped."""
@@ -187,7 +225,8 @@ def import_reasons(user: AuthUser, body: dict) -> dict:
     header = {h.strip().lower(): h for h in (reader.fieldnames or [])}
     if not all(c.lower() in header for c in REASON_CSV_COLUMNS):
         raise BadRequestError(f"the file needs the columns {', '.join(REASON_CSV_COLUMNS)}")
-    labels = {**{k.lower(): k for k in CareerEvent.Kind.values}, **{_label(k).lower(): k for k in CareerEvent.Kind.values}}
+    labels = {**RIGO_EVENT_NAMES, **{k.lower(): k for k in CareerEvent.Kind.values},
+              **{_label(k).lower(): k for k in CareerEvent.Kind.values}}
     labels.update({t['label'].lower(): t['kind'] for t in list_types(user)['types']})
     have = {(r['kind'], r['text'].strip().lower()) for r in CareerEventReason.objects.for_company(cid).values('kind', 'text')}
     rows, errors, added, skipped = [], [], 0, 0

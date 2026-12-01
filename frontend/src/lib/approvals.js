@@ -21,6 +21,11 @@ export const HR_ACTION_LABEL = {
   termination: 'Termination',
   disciplinary_decision: 'Disciplinary decision',
   calibration_override: 'Calibration override',
+  level_change: 'Level change',
+  functional_title_change: 'Functional title change',
+  status_change: 'Status change',
+  unit_transfer: 'Unit transfer',
+  location_transfer: 'Location transfer',
 };
 export const isHrAction = (objectType) => Object.prototype.hasOwnProperty.call(HR_ACTION_LABEL, objectType);
 

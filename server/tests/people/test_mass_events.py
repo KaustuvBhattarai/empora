@@ -44,7 +44,9 @@ def test_thirty_transfers_approved_once_apply_on_the_date(w):
     listed = hr.get('/people/career-batches', status='draft').json()
     assert [x['id'] for x in listed['batches']] == [b['id']] and listed['batches'][0]['employees'] == 30
     assert {k['value'] for k in listed['kinds']} == {'promotion', 'designation_change', 'grade_change',
-                                                      'employment_type_change', 'confirmation', 'transfer', 'manager_change'}
+                                                      'employment_type_change', 'confirmation', 'transfer', 'manager_change',
+                                                      'level_change', 'functional_title_change', 'status_change', 'unit_transfer',
+                                                      'location_transfer'}
 
     s = hr.post(f"/people/career-batches/{b['id']}/submit")
     assert s.status_code == 200, s.json()

@@ -55,7 +55,50 @@ const CHAIN_KINDS = [
   'salary_revision',
   'confirmation',
   'rehire',
+  'level_change',
+  'functional_title_change',
+  'status_change',
+  'unit_transfer',
+  'location_transfer',
 ];
+
+/**
+ * The one value each of Rigo's single-change events asks for (AD-13): the detail it is sent as, its label, and the
+ * managed list (Org structure) it is picked from; the functional title is typed and the job status is a worker category.
+ */
+export const CHANGE_FIELDS = {
+  level_change: { key: 'jobLevel', label: 'New level', list: 'levels' },
+  functional_title_change: { key: 'functionalTitle', label: 'New functional title' },
+  status_change: { key: 'workerCategoryId', label: 'New job status' },
+  unit_transfer: { key: 'businessUnit', label: 'New unit', list: 'business-units' },
+  location_transfer: { key: 'workLocation', label: 'New location', list: 'locations' },
+};
+
+/** A managed list's items that are switched on, as choices; the value is the name, as the employee record keeps it. */
+export function listChoices(items) {
+  return (items ?? []).filter((i) => i.active !== false).map((i) => ({ value: i.name_en, label: i.name_en }));
+}
+
+/**
+ * The reason of a new event (CH-6): a required choice from the catalogue's reasons for the event when it has any (Rigo:
+ * "A reason must be chosen"), otherwise typed and optional. A note has no typed reason. `reasons` are the catalogue's
+ * reasons for the kind ({id, text}).
+ */
+export function reasonField(kind, reasons) {
+  const options = (reasons ?? []).filter((r) => r.active !== false).map((r) => ({ value: r.id, label: r.text }));
+  if (options.length) return { mode: 'select', required: true, options };
+  return { mode: kind === 'note' ? 'none' : 'text', required: false, options };
+}
+
+/** The texts of the catalogue's reasons that are switched on: an exit's reason is kept as its text (AD-13). */
+export function reasonTexts(reasons) {
+  return (reasons ?? []).filter((r) => r.active !== false).map((r) => r.text);
+}
+
+/** Whether the New Event form can be sent: an employee, a date and, when the event has reasons, one chosen. */
+export function eventReady(form, employeeId, reason) {
+  return Boolean(form?.effectiveDate && employeeId && (!reason?.required || form.details?.reasonId));
+}
 
 /** The approval chain an event goes through, or null when it applies without one. */
 export function approvalTypeFor(kind, details, makerChecker) {

@@ -80,13 +80,4 @@ export const EXIT_KIND_LABEL = {
   other: 'Other',
 };
 export const ASSIGNEE_LABEL = { hr: 'HR', manager: 'Manager', employee: 'Employee', user: 'Named person' };
-export const RESIGN_REASONS = [
-  'Better pay',
-  'Career growth',
-  'Work-life balance',
-  'Manager or team',
-  'Relocation',
-  'Further studies',
-  'Health or family',
-  'Other',
-];
+// Exit reasons are the separation reasons of the events and reasons catalogue (people.eventReasons, AD-13).

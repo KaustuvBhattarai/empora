@@ -261,8 +261,12 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
     # report printed after a promotion still shows them as they were (docs/rigo-parity/09-payroll-reports.md PR-12).
     job = {str(i): (d, lvl) for i, d, lvl in Employee.objects.for_company(company_id).filter(pk__in=[e['id'] for e in emps])
            .values_list('id', 'designation', 'job_level')}
+    # The level, unit and location on the day, dated by career events (AD-13, people/career.py).
+    from empora.people.career import job_on
+    dated: dict[str, dict] = {}
     out = {}
     for day, ids in by_day.items():
+        dated.update(job_on(company_id, ids, date.fromisoformat(day)))
         for eid in ids:
             found.setdefault(eid, {'on': day, 'org_unit_id': None, 'branch_id': None, 'cost_centre_id': None,
                                    'cost_centre_source': None, 'worker_category_id': None, 'engagement_type': None,
@@ -275,7 +279,10 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
                     'workerCategory': k[1] if k else None, 'engagementType': p['engagement_type'],
                     'employmentType': p.get('employment_type'),
                     'contractorId': p['contractor_id'], 'contractor': s[1] if s else None,
-                    'designation': job.get(eid, (None, None))[0], 'jobLevel': job.get(eid, (None, None))[1]}
+                    'designation': job.get(eid, (None, None))[0],
+                    'jobLevel': dated[eid]['job_level'] if eid in dated else job.get(eid, (None, None))[1],
+                    'businessUnit': (dated.get(eid) or {}).get('business_unit'),
+                    'workLocation': (dated.get(eid) or {}).get('work_location')}
     return out
 
 
