@@ -21,7 +21,7 @@ from . import events as events_mod
 from . import job_descriptions as jd
 from . import mass_events
 from . import service as svc
-from .serializers import (AvatarIn, BranchIn, ChangeHistoryQueryIn, ChangeIn, ChangeRequestsQueryIn, DesignationIn, DirectoryQuery,
+from .serializers import (EventReasonIn, EventTypeIn, AvatarIn, BranchIn, ChangeHistoryQueryIn, ChangeIn, ChangeRequestsQueryIn, DesignationIn, DirectoryQuery,
                           EventsQueryIn, MyTeamQuery, PolicyIn, UnitIn)
 
 OK = {'ok': True}
@@ -113,6 +113,53 @@ class StructureView(ApiView):
     @extend_schema(operation_id='people_structure', responses=dict)
     def get(self, request):
         return Response(svc.structure(request.user))
+
+
+# ---------------------------------------------------------------- events and reasons catalogue (AD-13)
+
+class EventTypesView(ApiView):
+    @extend_schema(operation_id='people_event_types', responses=dict)
+    def get(self, request):
+        from . import event_catalogue as cat
+        return Response(cat.list_types(request.user))
+
+
+class EventTypeView(ApiView):
+    @extend_schema(operation_id='people_event_type_update', request=EventTypeIn, responses=dict)
+    def put(self, request, kind):
+        from . import event_catalogue as cat
+        return Response({'type': cat.update_type(request.user, kind, request.data)})
+
+
+class EventReasonsView(ApiView):
+    @extend_schema(operation_id='people_event_reasons', responses=dict)
+    def get(self, request):
+        from . import event_catalogue as cat
+        return Response(cat.list_reasons(request.user, request.query_params.dict()))
+
+    @extend_schema(operation_id='people_event_reason_create', request=EventReasonIn, responses={201: dict})
+    def post(self, request):
+        from . import event_catalogue as cat
+        return _created(cat.create_reason(request.user, request.data))
+
+
+class EventReasonView(ApiView):
+    @extend_schema(operation_id='people_event_reason_update', request=EventReasonIn, responses=dict)
+    def patch(self, request, id):
+        from . import event_catalogue as cat
+        return Response(cat.update_reason(request.user, id, request.data))
+
+    @extend_schema(operation_id='people_event_reason_delete', responses=dict)
+    def delete(self, request, id):
+        from . import event_catalogue as cat
+        return Response(cat.delete_reason(request.user, id))
+
+
+class EventReasonsImportView(ApiView):
+    @extend_schema(operation_id='people_event_reasons_import', request=dict, responses=dict)
+    def post(self, request):
+        from . import event_catalogue as cat
+        return Response(cat.import_reasons(request.user, request.data))
 
 
 # ---------------------------------------------------------------- org structure (HR)

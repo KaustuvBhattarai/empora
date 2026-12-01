@@ -36,7 +36,7 @@ from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, bs_to_a
 
 from empora.attendance.repo import latest_days, resolve_shift
 from empora.attendance.service import date_range, is_attendance_locked, recompute_for_punch
-from empora.attendance.weekly_off import is_weekly_off, roster_cell
+from empora.attendance.weekly_off import is_weekly_off, roster_cell, weekly_off_days_of
 from empora.core.audit import audit
 from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
 from empora.core.bsdate import bs_label, bs_month_name, bs_range
@@ -129,7 +129,7 @@ def assert_clock_in_allowed(*, company_id: str, employee_id: str, at_ms: int, di
          .values('weekly_off_days', 'gender', 'branch_id').first())
     if not e:
         return
-    if is_weekly_off(local_date, e['weekly_off_days'], roster_cell(employee_id, local_date)):
+    if is_weekly_off(local_date, weekly_off_days_of([employee_id])[str(employee_id)], roster_cell(employee_id, local_date)):
         return
     if is_holiday_for(company_id, employee_id, day, gender=e['gender'], branch_id=e['branch_id']):
         return

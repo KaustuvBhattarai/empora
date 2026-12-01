@@ -89,16 +89,26 @@ export function fmtGregorian(ad) {
   return `${Number(m[3])} ${AD_MONTHS[Number(m[2]) - 1]} ${m[1]}`;
 }
 
+let dateDisplay = 'bs';
+
+/** How dates read for this person (AD-26): 'bs', 'ad' or 'both'. Set by the appearance provider from their choice. */
+export function setDateDisplay(mode) {
+  dateDisplay = ['bs', 'ad', 'both'].includes(mode) ? mode : 'bs';
+}
+
 /**
  * The app's date format: Bikram Sambat, e.g. "28 Ashwin 2083". Input is the ISO (AD) date the API uses.
- * Dates outside the calendar table fall back to the Gregorian form.
+ * Dates outside the calendar table fall back to the Gregorian form. A person who chose English dates sees
+ * "14 Oct 2026"; one who chose both sees "28 Ashwin 2083 (14 Oct 2026)".
  */
 export function fmtAd(ad) {
   if (!ad) return '—';
   const iso = ad.slice(0, 10);
+  if (dateDisplay === 'ad') return fmtGregorian(iso);
   const bs = safeAdToBs(iso);
   if (!bs) return fmtGregorian(iso);
-  return `${bs.day} ${BS_MONTH_NAMES_EN[bs.month - 1]} ${bs.year}`;
+  const long = `${bs.day} ${BS_MONTH_NAMES_EN[bs.month - 1]} ${bs.year}`;
+  return dateDisplay === 'both' ? `${long} (${fmtGregorian(iso)})` : long;
 }
 
 /** Same as fmtAd; reads better at call sites. */

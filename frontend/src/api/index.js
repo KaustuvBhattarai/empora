@@ -28,6 +28,8 @@ export const employees = {
   get: (id) => get(`/employees/${id}`),
   sensitive: (id) => get(`/employees/${id}/sensitive`),
   create: (b) => post('/employees', b),
+  // The code the company's numbering offers for a new employee ({ code } or { code: null }).
+  nextCode: () => get('/employees/next-code'),
   update: (id, b) => patch(`/employees/${id}`, b),
   importCsv: (csv, dryRun) => post(`/employees/import${dryRun ? '?dryRun=true' : ''}`, { csv }),
   assignments: (id) => get(`/employees/${id}/assignments`),
@@ -85,7 +87,9 @@ export const punch = {
 };
 
 export const leave = {
-  types: () => get('/leave/types'),
+  types: (q) => get('/leave/types', q),
+  // The types a person can be given (apply and assign forms): active, for their gender and employment status.
+  eligibleTypes: (q) => get('/leave/eligible-types', q),
   createType: (b) => post('/leave/types', b),
   updateType: (id, b) => patch(`/leave/types/${id}`, b),
   balances: (employeeId) => get('/leave/balances', { employeeId }),
@@ -97,6 +101,16 @@ export const leave = {
   // The same tab and filters as CSV (every row, not only the page shown).
   requestsCsv: (q, filename) => download(`/leave/requests${qs({ ...q, page: undefined, format: 'csv' })}`, filename),
   cancel: (id, reason) => post(`/leave/requests/${id}/cancel`, { reason }),
+  // HR assigns leave: approved at once (approveNow, the default) or sent through the employee's chain (LV-9).
+  assign: (b) => post('/leave/requests/assign', b),
+  // HR edits an approved request: it is cancelled and replaced in one step (LV-10).
+  edit: (id, b) => post(`/leave/requests/${id}/edit`, b),
+  // Current leave balances (LV-12): the grid, one employee's year summary, and the log with a running balance.
+  balanceGrid: (q) => get('/leave/balances/grid', q),
+  balanceGridCsv: (q, filename) => download(`/leave/balances/grid${qs({ ...q, format: 'csv' })}`, filename),
+  balanceYear: (employeeId, leaveYear) => get('/leave/balances/year', { employeeId, leaveYear }),
+  ledgerPage: (employeeId, leaveTypeId, leaveYear, page) =>
+    get('/leave/ledger', { employeeId, ...(leaveTypeId ? { leaveTypeId } : {}), ...(leaveYear ? { leaveYear } : {}), page: page ?? 1 }),
   adjust: (b) => post('/leave/adjust', b),
   ledger: (employeeId, leaveTypeId) => get('/leave/ledger', leaveTypeId ? { employeeId, leaveTypeId } : { employeeId }),
   teamCalendar: (from, to) => get('/leave/team-calendar', { from, to }),
@@ -206,7 +220,11 @@ export const shifts = {
   createHoliday: (b) => post('/shifts/holidays', b),
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
   /** Cancels the holiday (the row is kept with the reason); adding the same holiday again restores it. */
-  deleteHoliday: (id, reason) => del(`/shifts/holidays/${id}`, reason ? { reason } : undefined),
+  deleteHoliday: (id, reason, wholeSeries) =>
+    del(
+      `/shifts/holidays/${id}`,
+      reason || wholeSeries ? { ...(reason ? { reason } : {}), ...(wholeSeries ? { wholeSeries } : {}) } : undefined,
+    ),
   /**
    * Adds the year's official holidays. Holidays on days not fixed by official months yet come back in heldProjected;
    * pass projectedOverride {reason} to add them anyway (audited).
@@ -307,6 +325,8 @@ export const settings = {
   company: () => get('/settings/company'),
   all: () => get('/settings'),
   put: (key, value) => put(`/settings/${key}`, value),
+  // Configuration summary (AD-9).
+  summary: () => get('/settings/summary'),
   previewAttendance: (policy, from, to) => post('/settings/preview/attendance', { policy, from, to }),
   branches: () => get('/settings/branches'),
   createBranch: (b) => post('/settings/branches', b),

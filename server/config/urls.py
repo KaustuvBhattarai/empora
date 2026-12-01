@@ -50,6 +50,7 @@ urlpatterns = [
     path('', include(('empora.workforce.urls', 'workforce'))),
     path('', include(('empora.contractors.urls', 'contractors'))),
     path('', include(('empora.privacy.urls', 'privacy'))),
+    path('', include(('empora.changelog.urls', 'changelog'))),
     # The React app: every address outside /api/ and /static/ (TS: app.get(/^\/(?!api\/|health).*/, index.html)).
     # A clock-in device pointed at the web port by mistake gets a 404, not the app's HTML (its routes live on the
     # gateway process, config/gateway_urls.py).

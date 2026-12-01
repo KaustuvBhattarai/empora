@@ -83,6 +83,8 @@ export const DEFAULTS = {
   /** For their own picture: how much of the page colour is laid over it (0–80 %), and how much it is blurred (0–40 px). */
   soften: 25,
   blur: 0,
+  /** How dates read (AD-26; Rigo's Application Date System): 'bs' Nepali, 'ad' English, or 'both' (BS, then AD in brackets). */
+  dateDisplay: 'bs',
 };
 
 function clamp(n, lo, hi, fallback) {
@@ -100,6 +102,7 @@ export function normalizePrefs(raw) {
     wallpaper: wallpaperIds.includes(v.wallpaper) ? v.wallpaper : DEFAULTS.wallpaper,
     soften: clamp(v.soften, 0, 80, DEFAULTS.soften),
     blur: clamp(v.blur, 0, 40, DEFAULTS.blur),
+    dateDisplay: ['bs', 'ad', 'both'].includes(v.dateDisplay) ? v.dateDisplay : DEFAULTS.dateDisplay,
   };
 }
 

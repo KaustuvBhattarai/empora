@@ -34,7 +34,7 @@ from empora.core.scoping import as_uuid, get_or_404, is_uuid
 from empora.core.settings_store import get_setting
 from empora.core.validation import plain, validate
 from empora.db.models import (
-    AttendanceDay, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType,
+    ApprovalAction, AttendanceDay, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType, WorkflowInstance,
 )
 from empora.files.store import attach_file, file_meta, read_file
 from empora.notifications.service import notify, user_id_for_employee  # noqa: F401 (user_id_for_employee: callers)
@@ -43,9 +43,9 @@ from empora.workflow.service import (DecisionContext, assert_manages, can_view, 
 
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
-from . import sandwich
+from . import comp_off, sandwich, type_rules
 from .serializers import (
-    AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
+    AdjustIn, AssignIn, CancelIn, EditIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
     YearEndQueryIn,
 )
 from .service import (  # noqa: F401
@@ -112,12 +112,14 @@ def _ledger_row(**kw) -> LeaveLedger:
 def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> None:
     """Approval/rejection effect for leave requests (registered with the workflow engine, which has already scoped
     the instance to its company)."""
-    lr = (LeaveRequest.objects.select_for_update(of=('self',)).select_related('leave_type')
+    lr = (LeaveRequest.all_kinds.select_for_update(of=('self',)).select_related('leave_type')
           .filter(pk=request_id).first())
     if not lr:
         raise NotFoundError('leave request not found')
     if lr.status != Status.PENDING:
         raise ConflictError(f'leave request already {lr.status}')
+    if lr.kind == LeaveRequest.Kind.ADD:
+        return comp_off.apply_decision(lr, state, ctx.actor_id, ctx.reason)
     emp_id, frm, to = str(lr.employee_id), iso(lr.from_date), iso(lr.to_date)
     if state == Status.APPROVED and has_locked_day(emp_id, frm, to):
         raise ConflictError('the leave falls in a payroll-locked period, so its days can no longer change; reject it, and HR can '
@@ -194,12 +196,25 @@ _TYPE_COLUMNS = (
     ('expiryDays', 'expiry_days'), ('eventDays', 'event_days'), ('allowHourly', 'allow_hourly'), ('clubWithId', 'club_with_id'),
     ('sortOrder', 'sort_order'), ('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
     ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'),
+    ('compFullCredit', 'comp_full_credit'), ('compHalfCredit', 'comp_half_credit'), ('compMonthlyCap', 'comp_monthly_cap'),
+    ('compMaxPerRequest', 'comp_max_per_request'), ('compWithoutAttendance', 'comp_without_attendance'),
+    ('shortName', 'short_name'), ('maxDaysAhead', 'max_days_ahead'), ('maxDaysBack', 'max_days_back'), ('minDays', 'min_days'),
+    ('reasonRequired', 'reason_required'), ('employeesCanRequest', 'employees_can_request'),
+    ('allowOnHolidays', 'allow_on_holidays'), ('appliesToCategories', 'applies_to_categories'),
 )
 _DECIMAL_COLUMNS = ('accrual_days', 'max_balance', 'negative_balance_limit', 'event_days', 'carry_forward_cap',
-                    'year_end_encash_cap', 'separation_encash_cap')
+                    'year_end_encash_cap', 'separation_encash_cap', 'comp_full_credit', 'comp_half_credit', 'comp_monthly_cap',
+                    'comp_max_per_request', 'min_days')
+# Setup keys a new type may be given as well (LV-4, LV-8); left out, the columns keep their defaults.
+_SETUP_KEYS = tuple(kc for kc in _TYPE_COLUMNS if kc[0] in (
+    'shortName', 'maxDaysAhead', 'maxDaysBack', 'minDays', 'reasonRequired', 'employeesCanRequest', 'allowOnHolidays',
+    'appliesToCategories'))
 # Encashment caps a new type may be given (PR-6); left out, the columns keep their defaults.
 _CAP_KEYS = (('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
-             ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'))
+             ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'),
+             ('compFullCredit', 'comp_full_credit'), ('compHalfCredit', 'comp_half_credit'),
+             ('compMonthlyCap', 'comp_monthly_cap'), ('compMaxPerRequest', 'comp_max_per_request'),
+             ('compWithoutAttendance', 'comp_without_attendance'))
 
 
 def _column(col: str, v):
@@ -210,16 +225,21 @@ def _types(company_id):
     return LeaveType.objects.for_company(company_id)
 
 
-def list_types(user: AuthUser) -> list[dict]:
-    """GET /leave/types: the company's leave types in leave order, each with the sandwich policy it follows (its own,
-    its main type's when clubbed, or the old on/off rule) and RigoHR's recommended one."""
-    rows = type_rows(_types(user.company_id).order_by('sort_order', 'code'))
+def list_types(user: AuthUser, include: str | None = None) -> list[dict]:
+    """GET /leave/types[?include=disabled]: the company's active leave types in leave order (with `include=disabled`
+    the disabled ones too, each flagged by `active`), each with the sandwich policy it follows (its own, its main
+    type's when clubbed, or the old on/off rule) and RigoHR's recommended one."""
+    qs = _types(user.company_id)
+    if include != 'disabled':
+        qs = qs.filter(active=True)
+    rows = type_rows(qs.order_by('sort_order', 'code'))
     company_rule = leave_policy(user.company_id)['sandwichRule'] if user.company_id else False
-    by_id = {r['id']: r for r in rows}
+    by_id = {r['id']: r for r in type_rows(_types(user.company_id))}
     for r in rows:
         head = by_id.get(r['club_with_id']) or r
         r['sandwich_effective'] = sandwich.policy_of(head, company_rule)
         r['sandwich_recommended'] = sandwich.recommended(r)
+        r['comp_claims'] = comp_off.is_comp_type(r)       # leave of this type can be added for days worked (LV-11)
     return rows
 
 
@@ -269,6 +289,7 @@ def create_type(user: AuthUser, body: dict) -> str:
         if 'sortOrder' in b:
             later['sort_order'] = b['sortOrder']
         later.update({col: _column(col, b[k]) for k, col in _CAP_KEYS if k in b})
+        later.update({col: _column(col, b[k]) for k, col in _SETUP_KEYS if k in b})
         if later:
             LeaveType.objects.filter(pk=new_id).update(**later)
         audit('create', 'leave_type', actor_id=user.id, row_id=new_id, after=b)
@@ -283,9 +304,8 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
     if not cur:
         raise NotFoundError('leave type not found')
     if cur['statutory']:
-        locked = [k for k in b if k in STATUTORY_LOCKED]
-        if locked:
-            raise BadRequestError(f"statutory leave entitlement fields are locked: {', '.join(locked)} (Labour Act 2074 Ch. 9)")
+        # Not locked: a change is allowed when it can never give less than the Labour Act (type_rules.py).
+        type_rules.statutory_changes(cur, {k: v for k, v in b.items() if k in STATUTORY_LOCKED})
     if b.get('clubWithId'):
         _assert_club_target(str(cur['company_id']), str(type_id), b['clubWithId'])
     if b.get('allowHourly'):
@@ -293,6 +313,10 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
         if event is not None:
             raise BadRequestError('leave counted per event cannot be taken by the hour')
     changes = {col: _column(col, b[k]) for k, col in _TYPE_COLUMNS if k in b}
+    if 'shortName' in b:
+        changes['short_name'] = (b['shortName'] or '').strip() or None
+    if 'active' in b and b['active'] != cur['active']:
+        changes.update(type_rules.set_active(user, cur, b['active']))
     if 'sandwichPolicy' in b:
         changes['sandwich_policy'] = sandwich.clean(b['sandwichPolicy']) if b['sandwichPolicy'] is not None else None
     with transaction.atomic():
@@ -301,12 +325,38 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
         audit('update', 'leave_type', actor_id=user.id, row_id=str(type_id), before=type_row(cur), after=b)
 
 
+def eligible_types(user: AuthUser, employee_id: str | None = None, on: str | None = None) -> list[dict]:
+    """GET /leave/eligible-types?employeeId=&on=: the leave types the person can be given on the day: active, for their
+    gender and employment status, and (when they ask for themselves) ones employees may request. HR assigning for
+    someone else also sees the types employees cannot request."""
+    eid = employee_id or user.employee_id
+    if not eid:
+        raise BadRequestError('employeeId required')
+    emp = get_employee_lite(as_uuid(eid), user.company_id)
+    if not emp:
+        raise NotFoundError('employee not found')
+    assert_manages(user, emp['id'], 'attendance', scope='leave')
+    day_ = on or npt_today()
+    self_service = is_self(user, emp['id']) or not has_module(user, 'attendance')
+    from empora.workforce.eligibility import leave_allowed
+    found = []
+    for t in type_rows(_types(user.company_id).filter(active=True).order_by('sort_order', 'code')):
+        if type_rules.blocked_reason(t, emp, day_, self_service=self_service):
+            continue
+        if not leave_allowed(emp['id'], day_, t['code']):
+            continue
+        found.append(t)
+    return found
+
+
 def type_row(r: dict) -> dict:
     """A leave_type row from `.values()` with its ids as strings."""
     t = dict(r)
-    for k in ('id', 'company_id', 'club_with_id'):
+    for k in ('id', 'company_id', 'club_with_id', 'disabled_by_id'):
         if t.get(k) is not None:
             t[k] = str(t[k])
+    if t.get('applies_to_categories') is not None:
+        t['applies_to_categories'] = [str(c) for c in t['applies_to_categories']]
     return t
 
 
@@ -376,6 +426,11 @@ def preview(user: AuthUser, query: dict) -> dict:
     q = plain(validate(PreviewQueryIn, query))
     emp, t = _emp_and_type(user, q.get('employeeId'), q['leaveTypeId'])
     assert_manages(user, emp['id'], 'attendance', scope='leave')
+    if q.get('kind') == LeaveRequest.Kind.ADD:
+        # Compensatory leave for the days worked: what they credit, or why they cannot be claimed.
+        credit = comp_off.check_claim(emp, t, q['from'], q['to'], q.get('halfDay'))
+        return {'days': out(credit), 'kind': 'add', 'balance': out(ledger_balance(emp['id'], t['id'])),
+                'explanation': f"{js(credit)} day(s) of {t['name_en']} will be added once approved"}
     policy = leave_policy(emp['company_id'])
     hourly = _hourly_window(q)
     calc = (compute_hourly_leave(emp, t, q['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
@@ -396,10 +451,13 @@ def preview(user: AuthUser, query: dict) -> dict:
 
 # ================================================================ requests
 
-def create_request(user: AuthUser, body: dict) -> dict:
+def create_request(user: AuthUser, body: dict, *, approve_now: bool = False, assigned: bool = False,
+                   replaces_id: str | None = None) -> dict:
     """
     POST /leave/requests: validate against the policy and the balance, file the request and start its approval.
     {'id', 'days', 'explanation', 'sandwichApplied', 'bridge', 'teamOverlap'}. A shortfall raises LeaveSuggestionError.
+    `approve_now` (HR assigning leave, or editing an approved request) skips the chain: HR's signed decision approves it
+    inside the same transaction and the days are posted (LV-9).
     """
     b = plain(validate(RequestIn, body))
     if b.get('override') and not has_module(user, 'attendance'):
@@ -417,11 +475,21 @@ def create_request(user: AuthUser, body: dict) -> dict:
         raise BadRequestError(f"leave cannot start before the joining date {emp['join_date']}")
     if emp['exit_date'] and b['to'] > emp['exit_date']:
         raise BadRequestError(f"leave cannot end after the exit date {emp['exit_date']}")
+    if b.get('kind') == LeaveRequest.Kind.ADD:
+        return _create_claim(user, b, emp, t, approve_now=approve_now, assigned=assigned)
     if has_locked_day(employee_id, b['from'], b['to']):
         raise ConflictError('part of this range is locked by payroll, so leave can no longer be requested for it; ask HR, who '
                             'can adjust your leave balance and correct pay in a later pay run')
-    if t['gender_scope'] != LeaveType.GenderScope.ALL and t['gender_scope'] != emp['gender']:
-        raise BadRequestError(f"{t['name_en']} is not available for this employee")
+    # HR assigning leave to someone else is outside the window and the minimum days, and may give a type employees
+    # cannot request (Rigo's Assign Leave).
+    assigning = has_module(user, 'attendance') and not is_self(user, employee_id)
+    why = type_rules.blocked_reason(t, emp, b['from'], self_service=not assigning)
+    if why:
+        raise BadRequestError(why)
+    type_rules.check_reason(t, b.get('reason'))
+    if not assigning:
+        type_rules.check_window(t, b['from'], npt_today())
+    type_rules.check_holiday_start(t, emp, b['from'], b['to'])
     from empora.workforce.eligibility import leave_allowed
     if not leave_allowed(employee_id, b['from'], t['code']):
         raise BadRequestError(f"{t['name_en']} is not available for this employee's worker category")
@@ -437,6 +505,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     calc = (compute_hourly_leave(emp, t, b['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
             else compute_leave_days(emp, t, b['from'], b['to'], b.get('halfDay'), policy['sandwichRule']))
     days = calc['days']
+    if not assigning:
+        type_rules.check_min_days(t, days, whole_days=not hourly and not b.get('halfDay'))
     bridge = (bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule'], leave_days=len(calc['workingDays']))
               if not hourly and not b.get('halfDay') else None)
     substitute = _substitute(emp, b.get('substituteId'))
@@ -499,7 +569,7 @@ def create_request(user: AuthUser, body: dict) -> dict:
             hours=dec(hours) if hours is not None else None, bridge_days=dec(bridge['days'] if bridge else 0),
             bridge_type_id=bridge['typeId'] if bridge else None, bridge_from=day(bridge['from']) if bridge else None,
             bridge_to=day(bridge['to']) if bridge else None, charged_off_days=[day(d) for d in calc.get('chargedOffDays', [])],
-            substitute_id=substitute)
+            substitute_id=substitute, assigned=assigned, replaces_id=replaces_id)
         request_id = str(lr.pk)
         if b.get('attachmentKey'):
             attach_file(company_id=emp['company_id'], file_id=b['attachmentKey'], user_id=user.id, purpose=CERTIFICATE,
@@ -507,14 +577,118 @@ def create_request(user: AuthUser, body: dict) -> dict:
         when = f"{bs_range(b['from'], b['to'])} {hourly['fromTime']}–{hourly['toTime']}" if hourly else bs_range(b['from'], b['to'])
         hours_part = f'{js(hours)} hour(s), ' if hourly else ''
         reason_part = f": {b['reason']}" if b.get('reason') else ''
-        inst = start_workflow(company_id=emp['company_id'], object_type='leave_request', object_id=request_id, employee_id=employee_id,
-                              title='Leave request to approve',
-                              body=f"{t['name_en']} {when} ({hours_part}{js(days)} day(s)){reason_part}")
-        LeaveRequest.objects.filter(pk=lr.pk).update(workflow_instance_id=inst['id'])
+        _open_approval(user, emp, lr, title='Leave request to approve',
+                       body=f"{t['name_en']} {when} ({hours_part}{js(days)} day(s)){reason_part}",
+                       approve_now=approve_now, reason=b.get('reason'))
         audit('create', 'leave_request', actor_id=user.id, row_id=request_id,
-              after={**b, 'days': days, **({'employeeId': employee_id, 'asProxy': True} if via_proxy(user, employee_id, 'leave') else {})})
+              after={**b, 'days': days, **({'employeeId': employee_id, 'asProxy': True} if via_proxy(user, employee_id, 'leave') else {}),
+                     **({'assigned': True, 'approvedAtOnce': True} if approve_now else {})})
     return {'id': request_id, 'days': days, 'explanation': calc['explanation'], 'sandwichApplied': calc['sandwichApplied'],
             'bridge': bridge, 'teamOverlap': overlap}
+
+
+def _open_approval(user: AuthUser, emp: dict, lr: LeaveRequest, *, title: str, body: str, approve_now: bool,
+                   reason: str | None) -> None:
+    """Start the request's approval chain; or, when HR assigns it (`approve_now`), a one-step approval that HR's signed
+    decision closes at once (the chain is not started and no approver is notified), and the request is applied."""
+    request_id = str(lr.pk)
+    if not approve_now:
+        inst = start_workflow(company_id=emp['company_id'], object_type='leave_request', object_id=request_id,
+                              employee_id=emp['id'], title=title, body=body)
+        LeaveRequest.all_kinds.filter(pk=lr.pk).update(workflow_instance_id=inst['id'])
+        return
+    inst = start_workflow(company_id=emp['company_id'], object_type='leave_request', object_id=request_id, employee_id=emp['id'],
+                          title=title, body=body, steps=[{'kind': 'role', 'role': 'hr'}], quiet=True)
+    from datetime import datetime, timezone
+    from empora.workflow.service import signature_of
+    acted = datetime.now(timezone.utc)
+    acted = acted.replace(microsecond=(acted.microsecond // 1000) * 1000)
+    ApprovalAction.objects.create(instance_id=inst['id'], step=0, actor_id=user.id, decision=ApprovalAction.Decision.APPROVE,
+                                  reason=reason, signature=signature_of(inst['id'], 0, user.id, 'approve', acted), acted_at=acted)
+    WorkflowInstance.objects.filter(pk=inst['id']).update(state=WorkflowInstance.State.APPROVED, current_step=1,
+                                                          completed_at=Now())
+    LeaveRequest.all_kinds.filter(pk=lr.pk).update(workflow_instance_id=inst['id'])
+    audit('approve', 'leave_request', actor_id=user.id, row_id=request_id,
+          after={'instanceId': inst['id'], 'step': 0, 'reason': reason, 'assignedByHr': True})
+    apply_leave_decision(request_id, Status.APPROVED, DecisionContext(user.id, reason, {}))
+
+
+def _create_claim(user: AuthUser, b: dict, emp: dict, t: dict, *, approve_now: bool, assigned: bool) -> dict:
+    """A claim for compensatory leave earned on the days worked (LV-11): a request of kind 'add' through the same
+    approval chain; approval credits the days."""
+    if not (b.get('reason') or '').strip():
+        raise BadRequestError('say what the compensatory leave is for')
+    employee_id = emp['id']
+    credit = comp_off.check_claim(emp, t, b['from'], b['to'], b.get('halfDay'))
+    if b.get('attachmentKey'):
+        if not is_uuid(b['attachmentKey']):
+            raise BadRequestError('Upload the certificate as a file; attachmentKey is the id the upload returned.')
+        b['attachmentKey'] = str(as_uuid(b['attachmentKey']))
+    with transaction.atomic():
+        list(Employee.objects.select_for_update(no_key=True).filter(pk=employee_id).values_list('pk', flat=True))
+        comp_off.check_claim(emp, t, b['from'], b['to'], b.get('halfDay'))
+        lr = LeaveRequest.all_kinds.create(
+            employee_id=employee_id, leave_type_id=t['id'], from_date=day(b['from']), to_date=day(b['to']),
+            half_day=b.get('halfDay'), days_requested=dec(credit), reason=b.get('reason'), attachment_key=b.get('attachmentKey'),
+            created_by_id=user.id, kind=LeaveRequest.Kind.ADD, assigned=assigned)
+        request_id = str(lr.pk)
+        if b.get('attachmentKey'):
+            attach_file(company_id=emp['company_id'], file_id=b['attachmentKey'], user_id=user.id, purpose=CERTIFICATE,
+                        attached_to=f'leave_request:{request_id}')
+        _open_approval(user, emp, lr, title='Compensatory leave to approve',
+                       body=f"{t['name_en']} to add for {bs_range(b['from'], b['to'])} ({js(credit)} day(s)): {b['reason']}",
+                       approve_now=approve_now, reason=b.get('reason'))
+        audit('create', 'leave_claim', actor_id=user.id, row_id=request_id,
+              after={**b, 'days': credit, 'employeeId': employee_id, **({'approvedAtOnce': True} if approve_now else {})})
+    return {'id': request_id, 'days': credit, 'explanation': f"{js(credit)} day(s) of {t['name_en']} will be added",
+            'sandwichApplied': False, 'bridge': None, 'teamOverlap': []}
+
+
+def assign_leave(user: AuthUser, body: dict) -> dict:
+    """POST /leave/requests/assign (HR, RigoHR's Assign Leave): leave filed for an employee and approved at once, or,
+    with approveNow false, sent through the employee's chain like a request filed for them (create_request)."""
+    _require_module(user, 'attendance')
+    b = plain(validate(AssignIn, body))
+    if not b.get('employeeId'):
+        raise BadRequestError('employeeId required')
+    approve_now = b.pop('approveNow')
+    if approve_now and is_self(user, b['employeeId']):
+        raise ForbiddenError('another HR user must assign your own leave')
+    return create_request(user, b, approve_now=approve_now, assigned=approve_now)
+
+
+def _edit_window_days(company_id: str) -> int:
+    """How long after its dates an approved request can still be changed (RigoHR: 300 days)."""
+    v = get_setting(company_id, 'leave.policy') or {}
+    return int(_number(v.get('approvedEditDays'), 300))
+
+
+def edit_request(user: AuthUser, request_id: str, body: dict) -> dict:
+    """POST /leave/requests/<id>/edit (HR, RigoHR's Edit on an approved leave): the request is cancelled, its days given
+    back, and the new one filed and approved by HR in the same transaction, linked by replaces_id. Only an approved
+    request of leave taken can be edited, and only within the window after its dates."""
+    _require_module(user, 'attendance')
+    b = plain(validate(EditIn, body))
+    with transaction.atomic():
+        old = (LeaveRequest.objects.for_company(user.company_id).select_for_update(of=('self',))
+               .filter(pk=as_uuid(request_id)).first())
+        if not old:
+            raise NotFoundError('leave request not found')
+        emp_id = str(old.employee_id)
+        if old.status != Status.APPROVED:
+            raise ConflictError('only an approved request can be edited; cancel a pending one and file it again')
+        if is_self(user, emp_id):
+            raise ForbiddenError('another HR user must edit your own leave')
+        window = _edit_window_days(user.company_id)
+        if old.to_date < _npt_today() - timedelta(days=window):
+            raise ConflictError(f'approved leave can be changed for {window} days after it; this one is older')
+        cancel_request(user, str(old.pk), {'reason': 'Replaced by an edit'})
+        new = {k: v for k, v in b.items() if v is not None}
+        new.setdefault('leaveTypeId', str(old.leave_type_id))
+        new['employeeId'] = emp_id
+        made = create_request(user, new, approve_now=True, assigned=True, replaces_id=str(old.pk))
+        audit('edit', 'leave_request', actor_id=user.id, row_id=str(old.pk), after={'replacedBy': made['id']})
+    return made
 
 
 def _substitute(emp: dict, substitute_id: str | None) -> str | None:
@@ -556,7 +730,7 @@ def request_attachment(user: AuthUser, request_id: str) -> dict:
     Each opening is audited (a medical certificate is sensitive). Requests filed before uploads were required carry
     only a reference text and have no file."""
     company_id = _company_of(user)
-    lr = get_or_404(LeaveRequest.objects.only('id', 'employee_id', 'attachment_key', 'workflow_instance_id', 'created_by_id'),
+    lr = get_or_404(LeaveRequest.all_kinds.only('id', 'employee_id', 'attachment_key', 'workflow_instance_id', 'created_by_id'),
                     company_id, 'leave request not found', pk=request_id)
     inst = instance_in(company_id, str(lr.workflow_instance_id)) if lr.workflow_instance_id else None
     filed_it = bool(lr.created_by_id) and str(lr.created_by_id) == str(user.id)
@@ -571,13 +745,13 @@ def request_attachment(user: AuthUser, request_id: str) -> dict:
 
 _LIST_FIELDS = ('id', 'employee_id', 'leave_type_id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason',
                 'attachment_key', 'status', 'workflow_instance_id', 'created_at', 'decided_at', 'from_time', 'to_time', 'hours',
-                'bridge_days', 'bridge_type_id')
+                'bridge_days', 'bridge_type_id', 'kind', 'assigned')
 _LIST_JOINED = {'emp_code': F('employee__emp_code'), 'name_en': F('employee__name_en'), 'name_ne': F('employee__name_ne'),
                 'type_code': F('leave_type__code'), 'type_name': F('leave_type__name_en'), 'paid': F('leave_type__paid')}
 _LIST_ORDER = ('id', 'employee_id', 'emp_code', 'name_en', 'name_ne', 'leave_type_id', 'type_code', 'type_name', 'paid',
                'from_date', 'to_date', 'half_day', 'days_requested', 'reason', 'attachment_key', 'status',
                'workflow_instance_id', 'created_at', 'decided_at', 'from_time', 'to_time', 'hours', 'bridge_days',
-               'bridge_type_id')
+               'bridge_type_id', 'kind', 'assigned')
 
 
 def _request_row(r: dict) -> dict:
@@ -595,7 +769,7 @@ def requests_queryset(user: AuthUser, query: dict | None = None):
         if not Employee.objects.for_company(user.company_id).filter(pk=q['employeeId']).exists():
             raise NotFoundError('employee not found')
         assert_manages(user, q['employeeId'], 'attendance')
-    qs = LeaveRequest.objects.for_company(user.company_id)
+    qs = LeaveRequest.all_kinds.for_company(user.company_id)
     if scope == 'own':
         qs = qs.filter(employee_id=user.employee_id)
     elif scope == 'team':
@@ -711,7 +885,7 @@ def _bs_iso(d) -> str:
 def _csv_row(r: dict) -> dict:
     created = r['created_at']
     return {**r, 'requested_on': created.astimezone(_NPT).date().isoformat(),
-            'add_deduct': 'Deduct' if r.get('type_code') == 'SUBSTITUTE' else '',
+            'add_deduct': 'Add' if r.get('kind') == 'add' else ('Deduct' if r.get('type_code') == 'SUBSTITUTE' else ''),
             'start_bs': _bs_iso(r['from_date']), 'end_bs': _bs_iso(r['to_date']),
             'duration': duration_label(r['days_requested'], r['half_day']),
             # Empty, not '-', for day leave: the formula guard would write '- as text.
@@ -764,7 +938,7 @@ def requests_csv(user: AuthUser, query: dict | None = None):
 
 def get_request(user: AuthUser, request_id: str) -> dict:
     """One request the user may see (same scoping as the list): the detail modal."""
-    r = (LeaveRequest.objects.for_company(user.company_id).filter(pk=as_uuid(request_id))
+    r = (LeaveRequest.all_kinds.for_company(user.company_id).filter(pk=as_uuid(request_id))
          .values(*(f.attname for f in LeaveRequest._meta.concrete_fields), emp_code=F('employee__emp_code'),
                  name_en=F('employee__name_en'), company_id=F('employee__company_id'), type_code=F('leave_type__code'),
                  type_name=F('leave_type__name_en'))
@@ -781,7 +955,7 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
     b = plain(validate(CancelIn, body or {}))
     reason = b.get('reason')
     with transaction.atomic():
-        lr = (LeaveRequest.objects.for_company(user.company_id).select_for_update(of=('self',))
+        lr = (LeaveRequest.all_kinds.for_company(user.company_id).select_for_update(of=('self',))
               .filter(pk=as_uuid(request_id)).select_related('employee').first())
         if not lr:
             raise NotFoundError('leave request not found')
@@ -790,7 +964,9 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
         if lr.status in (Status.CANCELLED, Status.REJECTED):
             raise ConflictError(f'request is already {lr.status}')
         frm, to = iso(lr.from_date), iso(lr.to_date)
-        if lr.status == Status.APPROVED:
+        if lr.status == Status.APPROVED and lr.kind == LeaveRequest.Kind.ADD:
+            LeaveLedger.objects.bulk_create(comp_off.cancel_credit(lr, user.id, reason))
+        elif lr.status == Status.APPROVED:
             if has_locked_day(emp_id, frm, to):
                 raise ConflictError('leave falls in a payroll-locked period, so it can no longer be cancelled; HR can adjust the '
                                     'leave balance and correct any pay difference in a later pay run')
@@ -804,7 +980,7 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
                           for x in LeaveLedger.objects.filter(ref_type='leave_bridge', ref_id=lr.pk, reason=Reason.USAGE)]
             LeaveLedger.objects.bulk_create(give_back)
             enqueue_recompute([(emp_id, d) for d in _days_touched(lr)], 'leave_cancelled')
-        LeaveRequest.objects.filter(pk=lr.pk).update(status=Status.CANCELLED, decided_at=Now())
+        LeaveRequest.all_kinds.filter(pk=lr.pk).update(status=Status.CANCELLED, decided_at=Now())
         cancel_workflow('leave_request', str(lr.pk))
         before = {'employee_id': emp_id, 'leave_type_id': str(lr.leave_type_id), 'from_date': frm, 'to_date': to,
                   'days_requested': str(lr.days_requested), 'status': lr.status, 'company_id': str(lr.employee.company_id)}

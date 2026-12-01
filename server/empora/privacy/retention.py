@@ -43,7 +43,7 @@ from django.db.models.functions import Now
 from empora.core import settings_store
 from empora.core.audit import audit
 from empora.core.clock import npt_today
-from empora.db.models import (AttendanceDay, BankFile, BiometricTemplate, Employee, FieldVisit, HolidayAdjustment,
+from empora.db.models import (AttendanceDay, BankFile, BiometricTemplate, Employee, ExpensePayout, FieldVisit, HolidayAdjustment,
                               HolidayElection, LoanInstallment, OtSlip, PayrollHold, PayrollInput, PayrollRun, Payslip,
                               PayslipLine, PunchEvent, PunchPhoto, PunchQuarantine, RegularisationRequest,
                               RetentionReview, SalaryAssignmentHistory, StoredFile, WorkBreak)
@@ -139,7 +139,8 @@ def _payroll(company_id: str, cutoff: date) -> tuple[dict, dict]:
         'payslip': free,
         'payroll_input': PayrollInput.objects.for_company(company_id).filter(run__in=runs),
         'payroll_hold': PayrollHold.objects.for_company(company_id).filter(run__in=runs).exclude(status__in=held),
-        'bank_file': BankFile.objects.for_company(company_id).filter(run__in=runs),
+        # Salary batches go with their run; an expense claim batch (PP-26, no run) by the day it was made.
+        'bank_file': BankFile.objects.for_company(company_id).filter(Q(run__in=runs) | Q(run__isnull=True, created_at__date__lt=cutoff)),
         'ot_slip': OtSlip.objects.for_company(company_id).filter(local_date__lt=cutoff),
     }
     keep = {
@@ -166,6 +167,8 @@ def payroll_apply(company_id: str, cutoff: date) -> dict:
     # attendance horizon, the adjustment is kept).
     AttendanceDay.objects.for_company(company_id).filter(ot_slip__in=delete['ot_slip']).update(ot_slip=None)
     HolidayAdjustment.objects.for_company(company_id).filter(ot_slip__in=delete['ot_slip']).update(ot_slip=None)
+    # A payout paid by an expense batch keeps its status (paid outside payroll); the link to the deleted file goes.
+    ExpensePayout.objects.for_company(company_id).filter(bank_file__in=delete['bank_file']).update(bank_file=None)
     out = {}
     for table in ('payslip_line', 'payslip', 'payroll_input', 'payroll_hold', 'bank_file', 'ot_slip'):
         out[table] = delete[table].delete()[0]

@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Group,
+  MultiSelect,
   NumberInput,
   Paper,
   SegmentedControl,
@@ -27,7 +28,11 @@ import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { EventCatalogue } from '../../components/people/EventCatalogue';
 import { ManagedLists } from '../../components/people/ManagedLists';
+import { JobFamilies } from '../../components/people/JobFamilies';
+import { jobArchitecture } from '../../api/admin';
+import { TITLE_CATEGORIES, categoryLabel, levelChoices, levelsSummary } from '../../lib/jobArchitecture';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -110,6 +115,14 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
   );
 }
 
+const CHANNEL_OPTIONS = [
+  { value: 'default', label: 'Company default' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+];
+const channelChoice = (v) => (v === true ? 'on' : v === false ? 'off' : 'default');
+const channelValue = (v) => (v === 'on' ? true : v === 'off' ? false : null);
+
 /** HR maintains the company's departments, teams, branches and designations. */
 export default function OrgStructurePage() {
   const q = useQuery(() => people.structure(), []);
@@ -121,6 +134,11 @@ export default function OrgStructurePage() {
   }, [q.data, loc.hash]);
   const policy = useQuery(() => people.policy(), []);
   const centres = useQuery(() => workforce.costCentres(), []);
+  // Job architecture (AD-11): the levels a title is open to, and the job families.
+  const levels = useQuery(() => people.listItems('levels'), []);
+  const families = useQuery(() => jobArchitecture.families(), []);
+  const levelItems = levels.data?.items ?? [];
+  const familyItems = families.data?.items ?? [];
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
   // Turning the bank/ID second approval off needs a reason (recorded and sent to the other administrators).
@@ -171,8 +189,20 @@ export default function OrgStructurePage() {
             province: b.province ?? '',
             district: b.district ?? '',
             municipality: b.municipality ?? '',
+            webClockIn: channelChoice(b.web_clock_in),
+            mobileClockIn: channelChoice(b.mobile_clock_in),
           }
-        : { code: '', nameEn: '', address: '', phone: '', province: '', district: '', municipality: '' },
+        : {
+            code: '',
+            nameEn: '',
+            address: '',
+            phone: '',
+            province: '',
+            district: '',
+            municipality: '',
+            webClockIn: 'default',
+            mobileClockIn: 'default',
+          },
     });
   const openDesignation = (d) =>
     setEdit({
@@ -187,8 +217,24 @@ export default function OrgStructurePage() {
             orgUnitId: d.org_unit_id,
             description: d.description ?? '',
             active: d.active,
+            levelIds: d.level_ids ?? [],
+            familyId: d.job_family_id ?? null,
+            category: d.category ?? null,
+            sortOrder: d.sort_order ?? '',
           }
-        : { code: '', nameEn: '', grade: '', jobLevel: null, orgUnitId: null, description: '', active: true },
+        : {
+            code: '',
+            nameEn: '',
+            grade: '',
+            jobLevel: null,
+            orgUnitId: null,
+            description: '',
+            active: true,
+            levelIds: [],
+            familyId: null,
+            category: null,
+            sortOrder: '',
+          },
     });
 
   const save = async () => {
@@ -199,6 +245,10 @@ export default function OrgStructurePage() {
       const { id, headName: _head, ...rest } = edit.draft;
       // Empty optional text becomes null so it clears; required text is sent as typed.
       const body = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v === '' && !['code', 'nameEn'].includes(k) ? null : v]));
+      if (edit.kind === 'branch') {
+        body.webClockIn = channelValue(rest.webClockIn);
+        body.mobileClockIn = channelValue(rest.mobileClockIn);
+      }
       if (edit.kind === 'unit') {
         if (id) await people.updateUnit(id, body);
         else await people.createUnit(body);
@@ -273,7 +323,7 @@ export default function OrgStructurePage() {
 
       <div>
         <SectionTitle
-          hint="Job titles with their grade and level. Picking one on a promotion sets both."
+          hint="Job titles with their grade, the levels they are open to and their job family. Picking one on a promotion sets the grade."
           actions={
             <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => openDesignation()}>
               New designation
@@ -311,7 +361,9 @@ export default function OrgStructurePage() {
               ),
             },
             { key: 'g', header: 'Grade', render: (x) => x.grade ?? '—' },
-            { key: 'l', header: 'Level', align: 'right', render: (x) => <span className="num">{x.job_level ?? '—'}</span> },
+            { key: 'lv', header: 'Levels', render: (x) => levelsSummary(x.level_ids, levelItems) },
+            { key: 'f', header: 'Job family', render: (x) => familyItems.find((f) => f.id === x.job_family_id)?.name_en ?? '—' },
+            { key: 'c', header: 'Category', render: (x) => categoryLabel(x.category) },
             { key: 'u', header: 'Department', render: (x) => units.find((u) => u.id === x.org_unit_id)?.name_en ?? 'Any' },
             { key: 'h', header: 'People', align: 'right', render: (x) => <span className="num">{x.headcount}</span> },
             {
@@ -349,7 +401,10 @@ export default function OrgStructurePage() {
         />
       </div>
 
+      <JobFamilies q={families} onChanged={() => void q.reload()} />
+
       <ManagedLists branches={q.data?.branches ?? []} />
+      <EventCatalogue />
 
       <div>
         <SectionTitle
@@ -569,6 +624,45 @@ export default function OrgStructurePage() {
                     onChange={(v) => set('jobLevel', v === '' ? null : Number(v))}
                   />
                 </Group>
+                <MultiSelect
+                  label="Levels"
+                  description="The levels this job title is open to; none means any level. People on another level are flagged, not refused."
+                  placeholder={d.levelIds?.length ? undefined : 'Any level'}
+                  searchable
+                  clearable
+                  value={d.levelIds ?? []}
+                  onChange={(v) => set('levelIds', v)}
+                  data={levelChoices(levelItems, d.levelIds)}
+                  nothingFoundMessage="No level by that name (Levels, below)"
+                />
+                <Group grow>
+                  <Select
+                    label="Job family"
+                    placeholder="—"
+                    clearable
+                    searchable
+                    value={d.familyId ?? null}
+                    onChange={(v) => set('familyId', v)}
+                    data={familyItems.filter((f) => f.active || f.id === d.familyId).map((f) => ({ value: f.id, label: f.name_en }))}
+                  />
+                  <Select
+                    label="Category"
+                    placeholder="—"
+                    clearable
+                    value={d.category ?? null}
+                    onChange={(v) => set('category', v)}
+                    data={TITLE_CATEGORIES}
+                  />
+                </Group>
+                <NumberInput
+                  label="Order"
+                  description="Orders job titles in lists: lower first."
+                  min={0}
+                  max={9999}
+                  allowDecimal={false}
+                  value={d.sortOrder ?? ''}
+                  onChange={(v) => set('sortOrder', v === '' ? '' : Number(v))}
+                />
                 <Select
                   label="Department"
                   placeholder="Any department"
@@ -604,6 +698,22 @@ export default function OrgStructurePage() {
                 />
                 <TextInput label="Province" value={str('province')} onChange={(e) => set('province', e.currentTarget.value)} />
                 <TextInput label="Municipality" value={str('municipality')} onChange={(e) => set('municipality', e.currentTarget.value)} />
+                <Select
+                  label="Mobile check-in"
+                  description="Clocking in from the app on a phone"
+                  data={CHANNEL_OPTIONS}
+                  allowDeselect={false}
+                  value={d.mobileClockIn ?? 'default'}
+                  onChange={(v) => set('mobileClockIn', v)}
+                />
+                <Select
+                  label="Web check-in"
+                  description="Clocking in from a web browser"
+                  data={CHANNEL_OPTIONS}
+                  allowDeselect={false}
+                  value={d.webClockIn ?? 'default'}
+                  onChange={(v) => set('webClockIn', v)}
+                />
               </>
             ) : null}
             {edit.kind !== 'designation' ? (

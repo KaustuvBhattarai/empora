@@ -21,7 +21,7 @@ from empora.core.errors import BadRequestError
 from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deemed_import, deferrals, deposits,
                donations, extra_hours, festival, leave_reports, medical, pay_lines, pay_trend, remote_area, report_scope, services,
                settlement_report, tax_savings, tax_summary, tax_working, transfer)
-from . import cit_plans, insurance
+from . import cit_plans, expense_transfer, insurance
 from . import loans as loan_service
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
@@ -1195,6 +1195,25 @@ def bank_file(request, id):
 def bank_files(request):
     """Bank transfer history: every transfer batch with its status (PP-26)."""
     return Response(bank_history.transfer_history(request.user, _query(request)))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def expense_transfer_sheet(request):
+    """Approved expense claims waiting to be paid, by bank (PP-26)."""
+    return Response(expense_transfer.expense_transfer(request.user, _query(request)))
+
+
+@extend_schema(request=s.BankFileIn, responses={201: dict})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def expense_bank_files(request):
+    """The bank file of one bank for the approved expense claims waiting to be paid; they are paid by it (PP-26)."""
+    return Response(expense_transfer.create_expense_bank_file(request.user, _body(request)), status=status.HTTP_201_CREATED)
 
 
 # ---------------------------------------------------------------- CIT plans and requests (PP-18)

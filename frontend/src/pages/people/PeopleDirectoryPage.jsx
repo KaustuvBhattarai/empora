@@ -214,6 +214,12 @@ export default function PeopleDirectoryPage() {
         </SimpleGrid>
       ) : list.error ? (
         <ErrorState error={list.error} title="Could not load the directory" onRetry={() => void list.reload()} />
+      ) : list.data?.disabled ? (
+        <EmptyState
+          icon={<IconUsers size={20} stroke={1.6} />}
+          title="The team directory is switched off"
+          hint="Your company does not show the directory to employees. Ask HR if you need to find someone."
+        />
       ) : !shown.length ? (
         <EmptyState
           icon={<IconUsers size={20} stroke={1.6} />}

@@ -23,6 +23,7 @@ export const expenses = {
 
   quote: (b) => post(`${E}/travel/quote`, b),
   trips: (q = {}) => get(`${E}/travel`, q),
+  travelDashboard: () => get(`${E}/travel/dashboard`),
   trip: (id) => get(`${E}/travel/${id}`),
   requestTravel: (b) => post(`${E}/travel`, b),
   cancelTrip: (id) => post(`${E}/travel/${id}/cancel`),

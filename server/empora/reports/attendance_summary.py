@@ -18,6 +18,7 @@ from decimal import Decimal
 from django.db.models import Q
 from rest_framework import serializers
 
+from empora.attendance.imported import imported_days
 from empora.attendance.summary import (TOTALS, ZERO, day_code, days_of, expected_share, leave_codes, number,
                                        scheduled_minutes)
 from empora.core.auth import AuthUser, assert_manages
@@ -65,6 +66,14 @@ def _stored(days, ids, start, end) -> dict:
                     'early_min', 'shift_id')}
 
 
+def _day(stored: dict, imported: dict, codes: dict, eid: str, d: date) -> tuple[str, dict]:
+    """A day's code and shares: an imported day (attendance history import) stands for the day, else the stored one."""
+    i = imported.get((eid, d))
+    if i:
+        return i['code'], i['shares']
+    return day_code(stored.get((eid, d)), codes.get((eid, d)))
+
+
 def _calendar(start, end) -> dict:
     return dict(BsCalendar.objects.filter(ad_date__range=(start, end)).values_list('ad_date', 'bs_date'))
 
@@ -76,6 +85,7 @@ def matrix(cid, user, q, days, *, team, placed_in) -> Table:
     ids = [e['id'] for e in people]
     stored = _stored(days, ids, start, end)
     codes = leave_codes(cid, ids, start, end)
+    imported = imported_days(cid, ids, start, end)
     bs = _calendar(start, end)
     period = list(days_of(start, end))
     heads = {k: {d: 0 for d in period} for k in HEADCOUNT_LABEL}
@@ -86,7 +96,9 @@ def matrix(cid, user, q, days, *, team, placed_in) -> Table:
         sums = dict.fromkeys(TOTALS, ZERO)
         for d in period:
             v = stored.get((eid, d))
-            code, shares = day_code(v, codes.get((eid, d)))
+            code, shares = _day(stored, imported, codes, eid, d)
+            if (eid, d) in imported:
+                v = None
             for k in TOTALS:
                 sums[k] += shares[k]
                 if shares[k] > 0:
@@ -130,6 +142,7 @@ def periodic(cid, user, q, days, *, team, placed_in) -> Table:
     ids = [e['id'] for e in people]
     stored = _stored(days, ids, start, end)
     codes = leave_codes(cid, ids, start, end)
+    imported = imported_days(cid, ids, start, end)
     expected_of = scheduled_minutes(cid, {v['shift_id'] for v in stored.values()}, start, end)
     period = list(days_of(start, end))
     out = []
@@ -138,7 +151,7 @@ def periodic(cid, user, q, days, *, team, placed_in) -> Table:
         sums = dict.fromkeys(TOTALS, ZERO)
         mine = [stored[(eid, d)] for d in period if (eid, d) in stored]
         for d in period:
-            _, shares = day_code(stored.get((eid, d)), codes.get((eid, d)))
+            _, shares = _day(stored, imported, codes, eid, d)
             for k in TOTALS:
                 sums[k] += shares[k]
         worked = sum(v['worked_min'] or 0 for v in mine)

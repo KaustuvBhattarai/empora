@@ -51,6 +51,14 @@ export const people = {
   structure: () => get('/people/structure'),
   // Nepal's provinces, districts and local bodies for address forms (CH-10).
   nepalDivisions: () => get('/reference/nepal-divisions'),
+  // The events and reasons catalogue (AD-13).
+  eventTypes: () => get('/people/event-types'),
+  updateEventType: (kind, b) => put(`/people/event-types/${kind}`, b),
+  eventReasons: (q = {}) => get('/people/event-reasons', q),
+  createEventReason: (b) => post('/people/event-reasons', b),
+  updateEventReason: (id, b) => patch(`/people/event-reasons/${id}`, b),
+  deleteEventReason: (id) => del(`/people/event-reasons/${id}`),
+  importEventReasons: (csv, dryRun) => post('/people/event-reasons/import', { csv, dryRun }),
   // Levels, units and locations as managed lists (CH-3): list = 'levels' | 'business-units' | 'locations'.
   listItems: (list) => get(`/people/structure/${list}`),
   createListItem: (list, b) => post(`/people/structure/${list}`, b),

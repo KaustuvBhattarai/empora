@@ -5,7 +5,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { Drawer } from '../../components/Panel';
 import { daysIn, paysText, requestValid } from '../../lib/allowanceTypes';
-import { todayNpt } from '../../lib/format';
+import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -13,10 +13,12 @@ const EMPTY = { employeeId: null, allowanceTypeId: null, fromDate: '', toDate: '
 
 /**
  * Rigo's Allowance Request form: a type, the dates, the units and a reason. With `assign`, a manager or HR asks for
- * an employee (Rigo's Assign request); the request then follows that employee's approval chain.
+ * an employee (Rigo's Assign request); the request then follows that employee's approval chain. `pastDays` is the
+ * company's "Allowance and overtime can be requested for the last N days" for allowances (none: no limit).
  */
-export function AllowanceRequestDrawer({ opened, onClose, onSaved, assign = false }) {
+export function AllowanceRequestDrawer({ opened, onClose, onSaved, assign = false, pastDays = null }) {
   const today = todayNpt();
+  const oldest = pastDays == null ? null : addDays(today, -pastDays);
   const [f, setF] = useState({ ...EMPTY, fromDate: today, toDate: today });
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
@@ -75,7 +77,13 @@ export function AllowanceRequestDrawer({ opened, onClose, onSaved, assign = fals
           description={type ? paysText(type) : undefined}
         />
         <Group grow>
-          <DateField label="From" required value={f.fromDate} onChange={set('fromDate')} />
+          <DateField
+            label="From"
+            required
+            value={f.fromDate}
+            onChange={set('fromDate')}
+            {...(oldest ? { minDate: oldest, description: `Up to ${pastDays} days back.` } : {})}
+          />
           <DateField label="To" required value={f.toDate} onChange={set('toDate')} {...(f.fromDate ? { minDate: f.fromDate } : {})} />
         </Group>
         <NumberInput

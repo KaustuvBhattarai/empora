@@ -101,6 +101,10 @@ class EmployeeListQuery(serializers.Serializer):
     # (the province of the branch) are today's placement, or the last one of someone who has left.
     jobLevel = _opt(120)
     designation = _opt(120)
+    # Job architecture (AD-11): the job family of the person's title, and people whose level is not one of their
+    # title's levels.
+    jobFamilyId = serializers.UUIDField(required=False)
+    levelMismatch = serializers.BooleanField(required=False)
     workerCategoryId = serializers.UUIDField(required=False)
     # The job statuses that are not a worker category (CH-21): no category and the probation period running, or neither.
     jobStatus = serializers.ChoiceField(('probation', 'unset'), required=False)

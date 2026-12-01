@@ -67,7 +67,7 @@ def test_check_in_channels_geofence_and_save_location(demo, w):
     put(hr, f"/attendance-tools/rules/{demo['sita']}", {'webClockIn': False})
     r = punch(sita, {**INSIDE, 'source': 'web'})
     assert r.status == 403 and r.body['details'] == {'code': 'channel_off', 'channel': 'web'}
-    assert r.body['error'] == 'Web check-in is not allowed for you. Use the attendance terminal, or ask HR.'
+    assert r.body['error'] == 'Clocking in from a browser is off for you. Use the Empora app on your phone, or ask HR.'
     assert punch(sita, {**INSIDE, 'source': 'mobile'}).status == 201
 
     # Save Location: the position is needed.

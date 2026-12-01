@@ -1048,3 +1048,42 @@ class ManualAttendanceMonth(models.Model):
 
     def __str__(self):
         return f'ManualAttendanceMonth {self.employee_id} {self.bs_year}-{self.bs_month}'
+
+
+class CompanyWeeklyOff(models.Model):
+    """The company's weekly off weekdays from a date (0 = Sunday ... 6 = Saturday), kept as history (LV-15)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='weekly_offs')
+    effective_from = models.DateField()
+    days = ArrayField(models.SmallIntegerField())
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by',
+                                   blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'company_weekly_off'
+        unique_together = (('company', 'effective_from'),)
+
+
+class EmployeeWeeklyOff(models.Model):
+    """One employee's own weekly off weekdays from a date, which win over the company's (LV-15)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='weekly_off_history')
+    effective_from = models.DateField()
+    days = ArrayField(models.SmallIntegerField())
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by',
+                                   blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_weekly_off'
+        unique_together = (('employee', 'effective_from'),)

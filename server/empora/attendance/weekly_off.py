@@ -5,6 +5,12 @@ off, and a row with a shift makes it a working day whatever the weekday, so a ro
 rostered on the usual day off is an ordinary working day, not all overtime). Without a roster row, the employee's
 weekly-off weekdays (`Employee.weekly_off_days`, 0 = Sunday ... 6 = Saturday) decide.
 
+From a date (LV-15): the weekdays that decide are the employee's own rule in force that day (employee_weekly_off), else
+the company's rule in force that day (company_weekly_off), else `Employee.weekly_off_days`, which is what every
+company has until it first sets a rule. Both rules keep their history, so a change from a date never touches earlier
+days. `WeeklyOffSchedule` carries that resolution; it is a list (the weekdays in force today) that `is_weekly_off`
+asks for the weekdays of the one day it is given.
+
 Approved shift-change corrections change the shift a day is measured with, never whether it is a day off. Rotation
 patterns (workforce/rotation.py) write their days into the roster (roster.source 'pattern'), an off day as an "Off"
 cell, so the roster rule above covers them and every caller (attendance engine inputs, clock-in rules, field visits,
@@ -12,13 +18,16 @@ leave day counting, calendars) still asks only this module.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import date
 
 from engines.bs_calendar import weekday_of
 
-from empora.db.models import Employee, Roster
+from empora.core.clock import npt_today
+from empora.db.models import CompanyWeeklyOff, Employee, EmployeeWeeklyOff, Roster
 
-__all__ = ['NOT_ROSTERED', 'is_weekly_off', 'roster_cell', 'roster_cells', 'weekly_off_days_of', 'weekly_offs']
+__all__ = ['NOT_ROSTERED', 'WeeklyOffSchedule', 'is_weekly_off', 'roster_cell', 'roster_cells', 'weekly_off_days_of',
+           'weekly_offs', 'with_history']
 
 
 class _NotRostered:
@@ -35,11 +44,43 @@ def _iso(d) -> str:
     return d if isinstance(d, str) else d.isoformat()
 
 
+def _date(d) -> date:
+    return d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
+
+
+def _latest(timeline: list[tuple[date, list[int]]], on: date):
+    """The days of the last entry whose date is on or before `on` (timeline sorted by date), or None."""
+    i = bisect_right([d for d, _ in timeline], on)
+    return timeline[i - 1][1] if i else None
+
+
+class WeeklyOffSchedule(list):
+    """One employee's weekly-off weekdays by date. As a list it holds the weekdays in force today (so code that only
+    needs "the" weekdays keeps working); `days_on(day)` resolves any day: the employee's own rule, else the company's,
+    else the employee record's weekdays (`base`)."""
+
+    def __init__(self, base, company_rules=(), own_rules=()):
+        self.base = list(base or [])
+        self.company_rules = sorted(company_rules, key=lambda r: r[0])
+        self.own_rules = sorted(own_rules, key=lambda r: r[0])
+        super().__init__(self.days_on(npt_today()))
+
+    def days_on(self, on) -> list[int]:
+        d = _date(on)
+        own = _latest(self.own_rules, d)
+        if own is not None:
+            return list(own)
+        company = _latest(self.company_rules, d)
+        return list(company) if company is not None else list(self.base)
+
+
 def is_weekly_off(local_date: str | date, weekly_off_days, roster_shift_id=NOT_ROSTERED) -> bool:
     """Whether the day is a weekly off. `roster_shift_id`: the roster row's shift for the day (None for an "Off"
     cell), or NOT_ROSTERED when there is no row."""
     if roster_shift_id is not NOT_ROSTERED:
         return roster_shift_id is None
+    if isinstance(weekly_off_days, WeeklyOffSchedule):
+        weekly_off_days = weekly_off_days.days_on(local_date)
     return weekday_of(_iso(local_date)) in (weekly_off_days or ())
 
 
@@ -58,10 +99,39 @@ def roster_cells(employee_ids, lo: str | date, hi: str | date) -> dict[tuple[str
     return {(str(e), _iso(d)): (str(s) if s else None) for e, d, s in rows.values_list('employee_id', 'local_date', 'shift_id')}
 
 
+def with_history(rows: list[dict]) -> list[dict]:
+    """Rows with 'id', 'company_id' and 'weekly_off_days' (the record's weekdays), their 'weekly_off_days' replaced by
+    a WeeklyOffSchedule when the company or the employee has a rule by date. One query each for the two rule tables, and
+    none of them is read for a row whose company has no rules (the common case before HR sets any)."""
+    rows = list(rows)
+    if not rows:
+        return rows
+    by_company: dict[str, list[str]] = {}
+    for r in rows:
+        by_company.setdefault(str(r['company_id']), []).append(str(r['id']))
+    company_rules: dict[str, list] = {}
+    own: dict[str, list] = {}
+    for cid, ids in by_company.items():
+        found = list(CompanyWeeklyOff.objects.for_company(cid).values_list('effective_from', 'days'))
+        if not found:
+            continue
+        company_rules[cid] = [(frm, list(days)) for frm, days in found]
+        for eid, frm, days in (EmployeeWeeklyOff.objects.for_company(cid).filter(employee_id__in=ids)
+                               .values_list('employee_id', 'effective_from', 'days')):
+            own.setdefault(str(eid), []).append((frm, list(days)))
+    for r in rows:
+        cr, mine = company_rules.get(str(r['company_id']), ()), own.get(str(r['id']), ())
+        if cr or mine:
+            r['weekly_off_days'] = WeeklyOffSchedule(r.get('weekly_off_days'), cr, mine)
+    return rows
+
+
 def weekly_off_days_of(employee_ids) -> dict[str, list[int]]:
-    """{employee_id: weekly-off weekdays} in one query."""
+    """{employee_id: weekly-off weekdays} in one to three queries (a WeeklyOffSchedule where a rule by date exists)."""
     ids = list(dict.fromkeys(str(e) for e in employee_ids))
-    return {str(i): list(w or []) for i, w in Employee.objects.filter(pk__in=ids).values_list('id', 'weekly_off_days')}
+    rows = [{'id': str(i), 'company_id': c, 'weekly_off_days': list(w or [])}
+            for i, c, w in Employee.objects.filter(pk__in=ids).values_list('id', 'company_id', 'weekly_off_days')]
+    return {r['id']: r['weekly_off_days'] for r in with_history(rows)}
 
 
 def weekly_offs(employee_ids, dates, *, weekly_off_days: dict[str, list[int]] | None = None) -> dict[tuple[str, str], bool]:

@@ -67,8 +67,9 @@ def test_types_list_create_patch_shapes(world):
     assert world.hr.patch(f'{L}/types/{GONE}', {'nameEn': 'Y'}).status_code == 404
     assert world.hr.patch(f'{L}/types/not-a-uuid', {'nameEn': 'Y'}).status_code == 400
     assert world.sita.patch(f"{L}/types/{made.json()['id']}", {'nameEn': 'Z'}).status_code == 403
-    locked = world.hr.patch(f"{L}/types/{world.t('SICK')}", {'accrualDays': 99})
-    assert locked.status_code == 400 and 'locked' in locked.json()['error']
+    # Statutory types are not locked: a change below the Labour Act is refused, a more generous one is accepted (LV-4).
+    low = world.hr.patch(f"{L}/types/{world.t('SICK')}", {'accrualDays': 0.5})
+    assert low.status_code == 400 and 'Labour Act' in low.json()['error']
 
 
 def test_types_order(world):
@@ -116,7 +117,7 @@ def test_balances_preview_request_list_cancel_shapes(world):
     assert list(row) == ['id', 'employee_id', 'emp_code', 'name_en', 'name_ne', 'leave_type_id', 'type_code', 'type_name',
                          'paid', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason', 'attachment_key', 'status',
                          'workflow_instance_id', 'created_at', 'decided_at', 'from_time', 'to_time', 'hours',
-                         'bridge_days', 'bridge_type_id']
+                         'bridge_days', 'bridge_type_id', 'kind', 'assigned']
     assert row['id'] == made.json()['id'] and row['type_code'] == 'HOME' and row['status'] == 'pending'
     assert row['days_requested'] == '2.000' and ISO.match(row['from_date']) and ISO.match(row['to_date'])
     assert row['created_at'].endswith('Z') and row['decided_at'] is None

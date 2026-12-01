@@ -544,3 +544,33 @@ def test_spend_report_groups_approved_claims_and_settlements_csv_is_hr_only(subm
     assert Api(w.other_hr).get('/reports/spend', **{'from': days_ago(30), 'to': today()}).json()['rows'] == []
     assert Api(w.other_hr).get('/reports/pending-payment').json()['rows'] == []
     assert Api(w.other_hr).get('/travel', scope='all').json()['trips'] == []
+
+
+def test_the_travel_dashboard_counts_requests_settlements_and_trips_now_and_coming_up(trip):
+    w = trip
+    d = Api(w.hr).get('/travel/dashboard').json()
+    assert (d['requestsWaiting'], d['settlementsWaiting']) == (1, 0)
+    assert d['current']['trips'] == [] and d['scheduled']['trips'] == []
+
+    _approve_both(w, f'/travel/{w.trip_id}/review')
+    d = Api(w.hr).get('/travel/dashboard').json()
+    assert (d['requestsWaiting'], d['settlementsWaiting']) == (0, 0)
+    assert (d['current']['national'], d['current']['international']) == (1, 0)
+    assert [(t['destination'], t['fromDate']) for t in d['current']['trips']] == [('Pokhara', days_ago(4))]
+    assert d['scheduled'] == {'national': 0, 'international': 0, 'trips': []}
+
+    # A trip that starts later is coming up, and an international one is counted apart.
+    later = Api(w.sita).post('/travel', {'destination': 'Delhi', 'destinationCategory': 'international', 'purpose': 'Fair',
+                                         'fromDate': days_ahead(10), 'toDate': days_ahead(12), 'mode': 'air',
+                                         'estimatedCost': '2000', 'fxRate': '136.5'})
+    assert later.status_code == 201, later.content
+    assert Api(w.hr).get('/travel/dashboard').json()['requestsWaiting'] == 1
+    _approve_both(w, f"/travel/{later.json()['id']}/review")
+    d = Api(w.hr).get('/travel/dashboard').json()
+    assert (d['scheduled']['national'], d['scheduled']['international']) == (0, 1)
+    assert [t['destination'] for t in d['scheduled']['trips']] == ['Delhi']
+
+    # The manager sees the team; another company sees nothing.
+    assert Api(w.ram).get('/travel/dashboard').json()['current']['national'] == 1
+    other = Api(w.other_hr).get('/travel/dashboard').json()
+    assert (other['requestsWaiting'], other['current']['trips'], other['scheduled']['trips']) == (0, [], [])

@@ -248,7 +248,9 @@ def company_profile(company_id: str) -> dict:
     logo = v.get('logoDataUrl')
     if not (isinstance(logo, str) and re.fullmatch(r'data:image/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+', logo)):
         logo = brand_logo()
-    return {'name': v.get('nameEn') or name or 'Company', 'address': v.get('address'), 'pan': v.get('pan'), 'logo': logo}
+    from empora.company_settings.address import full_address
+    return {'name': v.get('nameEn') or name or 'Company', 'address': full_address(v), 'pan': v.get('pan'), 'logo': logo,
+            'registrationNo': v.get('registrationNo'), 'taxOffice': v.get('taxOffice')}
 
 
 PAGE_CSS = ('body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:12.5px;color:#17191e;margin:24px auto;max-width:820px;line-height:1.5;padding:0 24px}\n'
@@ -273,7 +275,9 @@ def letter_settings(company_id: str) -> dict:
 
 def page_head(co: dict, title: str) -> str:
     logo = f'<img src="{esc(co["logo"])}" alt="">' if co.get('logo') else '<span></span>'
-    extra = (f"<br>{esc(co['address'])}" if co.get('address') else '') + (f"<br>PAN {esc(co['pan'])}" if co.get('pan') else '')
+    extra = (f"<br>{esc(co['address'])}" if co.get('address') else '') + (f"<br>PAN {esc(co['pan'])}" if co.get('pan') else '') + (
+        f" · Reg. no. {esc(co['registrationNo'])}" if co.get('registrationNo') else '') + (
+        f"<br>{esc(co['taxOffice'])}" if co.get('taxOffice') else '')
     letter = co.get('letter') or {}
     top = int(letter.get('topMarginMm') or 0)
     # A top margin leaves room for pre-printed letterhead, on screen and on paper.

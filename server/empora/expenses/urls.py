@@ -22,6 +22,7 @@ urlpatterns = [
     path(API + 'claims/<str:id>/items/<str:item_id>/receipt', api.ClaimReceiptView.as_view(), name='api_claim_receipt'),
     path(API + 'travel/quote', api.TravelQuoteView.as_view(), name='api_travel_quote'),
     path(API + 'travel', api.TripsView.as_view(), name='api_trips'),
+    path(API + 'travel/dashboard', api.TravelDashboardView.as_view(), name='api_travel_dashboard'),
     path(API + 'travel/<str:id>', api.TripView.as_view(), name='api_trip'),
     path(API + 'travel/<str:id>/cancel', api.TripCancelView.as_view(), name='api_trip_cancel'),
     path(API + 'travel/<str:id>/review', api.TripReviewView.as_view(), name='api_trip_review'),

@@ -262,6 +262,14 @@ def delete_type(user: AuthUser, type_id: str) -> dict:
 
 # ---------------------------------------------------------------- requests
 
+def past_window_days(company_id: str) -> int | None:
+    """How many days back an employee may ask for an allowance (Rigo's "Allowance and overtime can be requested for
+    the last N days"; attendance.policy allowancePastDatedDays). None: no limit, as before the setting existed."""
+    policy = get_setting(company_id, 'attendance.policy') or {}
+    w = policy.get('allowancePastDatedDays') if isinstance(policy, dict) else None
+    return int(w) if isinstance(w, (int, float)) and not isinstance(w, bool) and w >= 0 else None
+
+
 def _unit_text(t: dict, units) -> str:
     n = Decimal(str(units)).normalize()
     return f"{n:f} {'day' if t['unit'] == 'day' else 'unit'}{'' if n == 1 else 's'}"
@@ -287,6 +295,12 @@ def create_request(user: AuthUser, body: dict) -> dict:
     start, end = date.fromisoformat(b['fromDate']), date.fromisoformat(b['toDate'])
     if end < start:
         raise BadRequestError('the end is before the start', {'fields': {'toDate': 'before the start'}})
+    window = past_window_days(company_id)
+    if window is not None and not _is_payroll(user):
+        from empora.core.clock import npt_today
+        if (npt_today() - start).days > window:
+            raise BadRequestError(f"allowances can be requested for the last {window} day{'' if window == 1 else 's'} only",
+                                  {'fields': {'fromDate': 'too far back'}})
     if not eligible(t, person_on(company_id, employee_id, start)):
         raise BadRequestError(f"not eligible for {t['name']} (its levels, positions or worker categories)",
                               {'fields': {'allowanceTypeId': 'not eligible'}})
@@ -338,7 +352,7 @@ def my_requests(user: AuthUser, query: dict) -> dict:
     qs = AllowanceRequest.objects.for_company(company_id_of(user)).filter(employee_id=user.employee_id)
     if q.get('status'):
         qs = qs.filter(status=q['status'])
-    return {'requests': request_rows(qs.order_by('-created_at')[:500])}
+    return {'requests': request_rows(qs.order_by('-created_at')[:500]), 'pastDatedDays': past_window_days(company_id_of(user))}
 
 
 def cancel_request(user: AuthUser, request_id: str) -> dict:

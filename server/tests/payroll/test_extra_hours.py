@@ -64,3 +64,47 @@ def test_each_overtime_type_has_its_days_time_and_pay(w):  # noqa: F811
     csv = get(w['hr'], '/reports/extra-hours', {'from': P5[2], 'to': P5[3], 'format': 'csv'})
     assert csv.status == 200 and 'Working day pay' in csv.text and '1154.09' in csv.text
     assert one("SELECT count(*)::int AS n FROM audit_log WHERE table_name = 'payroll_extra_hours'")['n'] == 1
+
+
+def test_overtime_types_have_their_own_days_time_and_pay(w):  # noqa: F811
+    """The PS-18 types (HKU's Rigo has Casual worker, Festival Overtime and Saturdays, all on the Overtime head): each
+    type its own columns and the pay the run paid for it; untyped overtime keeps its day type."""
+    from decimal import Decimal
+
+    from empora.db.models import OtRequest, OtType
+
+    from .test_ot_types_pay import festival
+    demo = w['demo']
+    ram = demo['ram']
+    fid = festival(w)   # Festival Overtime: x2 on its own earning, FESTIVAL_OT
+    sid = str(OtType.objects.create(company_id=demo['company_id'], code='SATURDAYS', name='Saturdays', multiplier=Decimal('1.5'),
+                                    component_code='OT').pk)   # on the OT line itself, as at HKU
+    attendance_for(demo['sita'], P5[2], P5[3])
+    attendance_for(ram, P5[2], P5[3])
+    for day, minutes, tid in (('2026-08-20', 120, fid), ('2026-08-22', 60, sid)):
+        OtRequest.objects.create(employee_id=ram, local_date=day, requested_min=minutes, approved_min=minutes, status='approved',
+                                 assigned=True, ot_type_id=tid)
+    ot_slip(ram, '2026-08-20', 120, 'working')
+    ot_slip(ram, '2026-08-22', 60, 'weekly_off')
+    ot_slip(ram, '2026-08-21', 90, 'working')      # no type
+    run = locked(w, computed(w, {'periodId': period(w, P5)}))
+    lines = {r['c']: Decimal(r['a']) for r in [
+        one("""SELECT l.component_code AS c, sum(l.amount)::text AS a FROM payslip_line l JOIN payslip p ON p.id = l.payslip_id
+               WHERE p.run_id = %s AND p.employee_id = %s AND l.component_code = %s GROUP BY 1""", [run, ram, code])
+        for code in ('OT', 'FESTIVAL_OT')]}
+    snap = one('SELECT inputs_snapshot FROM payslip WHERE run_id = %s AND employee_id = %s', [run, ram])['inputs_snapshot']
+    paid = {t['name']: Decimal(t['amount']) for t in snap['otTypes']}
+    assert paid['Festival Overtime'] == lines['FESTIVAL_OT'] == Decimal('576.92')   # 2 h x 30,000/208 x 2
+
+    r = get(w['hr'], '/reports/extra-hours', {'from': P5[2], 'to': P5[3]})
+    assert r.status == 200, r
+    assert [c['header'] for c in r.body['columns'] if c['header'].endswith(' pay')] == [
+        'Festival Overtime pay', 'Saturdays pay', 'Working day pay', 'Total pay']
+    [row] = r.body['rows']
+    assert (row[f'd:{fid}'], row[f't:{fid}'], row[f'p:{fid}']) == (1, '2:00', '576.92')
+    assert (row[f'd:{sid}'], row[f't:{sid}'], row[f'p:{sid}']) == (1, '1:00', str(paid['Saturdays']))
+    # Untyped overtime is what is left on the OT line once the Saturdays pay on it is taken out.
+    assert (row['d:working'], row['t:working'], row['p:working']) == (1, '1:30', str(lines['OT'] - paid['Saturdays']))
+    assert 'p:weekly_off' not in row
+    # Each person's pay equals the overtime lines paid for the range.
+    assert (row['days'], row['time'], Decimal(row['pay'])) == (3, '4:30', lines['OT'] + lines['FESTIVAL_OT'])

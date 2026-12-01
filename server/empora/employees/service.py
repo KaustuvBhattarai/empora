@@ -217,6 +217,11 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
               .filter(Q(placed_category__isnull=True) & (running if q['jobStatus'] == 'probation' else ~running)))
     if q.get('province'):
         qs = qs.filter(placed_branch__in=Branch.objects.for_company(company_id).filter(province__iexact=q['province']).values('id'))
+    if q.get('jobFamilyId'):
+        qs = qs.filter(designation_ref__job_family_id=q['jobFamilyId'])
+    if q.get('levelMismatch'):
+        from empora.people.job_architecture import level_mismatch
+        qs = qs.filter(pk__in=level_mismatch(company_id))
     rows = public_rows(qs).annotate(retired=retired_expr(company_id))
     return EmployeeFilter(q, queryset=rows).qs.order_by(*_ordering(q.get('sort'), q.get('order')))
 
@@ -448,12 +453,28 @@ def create_employee(user: AuthUser, body: dict) -> str:
         assert_pan_free(company_id, b['pan'])
     with transaction.atomic():
         id_ = insert_employee(company_id, b, actor_id=user.id)
+        from empora.company_settings.numbering import note_code_used
+        note_code_used(company_id, b['empCode'])
         audit('create', 'employee', actor_id=user.id, row_id=id_, after=_audit_fields(b))
         if b.get('photoFileId'):
             from empora.people.service import set_avatar
             set_avatar(user, id_, b['photoFileId'])
         auto_start_onboarding(company_id, id_, b.get('joinDate') or npt_today().isoformat(), user.id)
     return id_
+
+
+def next_employee_code(user: AuthUser) -> dict:
+    """GET /employees/next-code (HR): the code the company's numbering offers for a new employee."""
+    _require_hr(user)
+    from empora.company_settings.numbering import next_code
+    return next_code(company_id_of(user))
+
+
+def next_employee_code(user: AuthUser) -> dict:
+    """GET /employees/next-code (HR): the code the company's numbering offers for a new employee."""
+    _require_hr(user)
+    from empora.company_settings.numbering import next_code
+    return next_code(company_id_of(user))
 
 
 def _require_gender_and_dob(b: dict) -> None:
@@ -644,6 +665,9 @@ def apply_employee_patch(company_id: str, id_: str, b: dict, before: dict, *, ac
             return before
         if sets:
             Employee.objects.filter(pk=id_).update(**sets, updated_at=Now())
+            if 'weekly_off_days' in sets:
+                from empora.attendance.weekly_off_setup import column_edited
+                column_edited(company_id, id_, sets['weekly_off_days'], actor_id)
         if shift_changed:
             _move_shift(id_, b['shiftId'], today)
         after_row = _public(id_)

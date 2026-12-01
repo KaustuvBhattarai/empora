@@ -967,6 +967,28 @@ def list_trips(user: AuthUser, query: dict | None = None) -> dict:
     return {'trips': _trip_list_rows(trips_queryset(user, query))}
 
 
+def travel_dashboard(user: AuthUser, query: dict | None = None) -> dict:
+    """
+    The head of the travel review page (Rigo's travel dashboard): trips waiting for a decision, settlements waiting,
+    trips on now and trips coming up, the last two split into national (any category but international) and
+    international. The people are the same as in the trip list: HR the company, a manager the team.
+    """
+    base = trips_queryset(user, {'scope': (query or {}).get('scope')} if (query or {}).get('scope') else None)
+    today = _npt_today()
+    approved = (Trip.APPROVED, Trip.SETTLING, Trip.SETTLED)
+    now_qs = base.filter(status__in=approved, from_date__lte=today, to_date__gte=today).order_by('from_date', 'id')
+    soon_qs = base.filter(status=Trip.APPROVED, from_date__gt=today).order_by('from_date', 'id')
+
+    def split(qs) -> dict:
+        rows = _trip_list_rows(qs, limit=200)
+        intl = [r for r in rows if r['destinationCategory'] == 'international']
+        return {'national': len(rows) - len(intl), 'international': len(intl), 'trips': rows}
+
+    return {'requestsWaiting': base.filter(status=Trip.PENDING).count(),
+            'settlementsWaiting': base.filter(status=Trip.SETTLING).count(),
+            'current': split(now_qs), 'scheduled': split(soon_qs)}
+
+
 def _settlement_rows(trip_id: str) -> list[dict]:
     settlements = list(TravelSettlement.objects.filter(travel_request_id=trip_id).order_by('-created_at', '-id'))
     bills: dict[str, list] = {}

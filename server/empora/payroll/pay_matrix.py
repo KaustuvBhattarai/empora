@@ -5,6 +5,10 @@ force on a day is the latest one from that day or before. An employee whose sala
 matrix (matrix_codes) is paid the cell for their level and grade (the employee record's Level and Grade) in the version
 in force on the period's last day; a missing cell stops the calculation with the people and cells to fill in.
 
+Arrears (PP-21) work out a locked month again with the matrix too: the heads the salary in force now takes from the
+matrix are the cells of the version in force on that month's last day, for the level the month's payslip was paid
+under (its saved placement; else the employee's level now) and the employee's grade (a grade is not dated).
+
 API: GET /payroll/pay-matrix (every version, newest first, optionally of one head); PUT /payroll/pay-matrix (a version:
 head, date and cells, replacing a version of the same date); DELETE /payroll/pay-matrix?componentCode=&validFrom= (a
 version no locked pay used).
@@ -163,3 +167,18 @@ def amounts_for(cid: str, wanted: dict[str, tuple[list[str], str | None, str | N
                 continue
             out.setdefault(eid, {})[code] = to_fixed(amt, 2)
     return out, problems
+
+
+def month_cells(cid: str, employee_id: str, codes, end_ad, paid_level: str | None) -> tuple[dict[str, str], list[str]]:
+    """The matrix amounts of one person's heads for a past month (arrears): the version in force on the month's last
+    day, the level the month was paid under (else the person's level now) and the person's grade. ({code: amount},
+    problems)."""
+    from empora.db.models import Employee
+    codes = sorted(set(codes or []))
+    if not codes:
+        return {}, []
+    level, grade, who = (Employee.objects.for_company(cid).filter(pk=employee_id).values_list('job_level', 'grade', 'emp_code')
+                         .first() or (None, None, ''))
+    on = end_ad if isinstance(end_ad, date) else date.fromisoformat(str(end_ad))
+    found, problems = amounts_for(cid, {str(employee_id): (codes, paid_level or level, grade, who)}, on)
+    return found.get(str(employee_id), {}), problems

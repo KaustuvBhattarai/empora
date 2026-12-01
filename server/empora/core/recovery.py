@@ -31,7 +31,6 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Value
 from django.db.models.functions import Lower, Now
@@ -42,6 +41,7 @@ from .auth import AuthUser, _home_left, company_access, has_role, revoke_sign_in
 from .clock import now, npt_today
 from .crypto import hash_password, password_policy_error, random_token, sha256_hex
 from .errors import BadRequestError, ForbiddenError, NotFoundError
+from .links import public_base
 from .mail import deliverable, outgoing_mail_configured, send_in_background
 from .scoping import as_uuid
 
@@ -94,9 +94,6 @@ def fingerprint(password_hash: str) -> str:
     return sha256_hex(f'password-reset:{password_hash}')
 
 
-def _exact_hosts() -> bool:
-    return all(h and h != '*' and not h.startswith('.') for h in settings.ALLOWED_HOSTS)
-
 
 def link_base(request, *, by_email: bool) -> str | None:
     """
@@ -104,12 +101,7 @@ def link_base(request, *, by_email: bool) -> str | None:
     the request's address only while ALLOWED_HOSTS names every host exactly: with a wildcard a forged Host header could
     point the link at another site, so there is no e-mailed link (None) until PUBLIC_URL is set.
     """
-    base = getattr(settings, 'PUBLIC_URL', '')
-    if base:
-        return base
-    if by_email and not _exact_hosts():
-        return None
-    return request.build_absolute_uri('/').rstrip('/')
+    return public_base(request, by_email=by_email)
 
 
 def reset_url(base: str, token: str) -> str:
@@ -292,6 +284,12 @@ def _facts(user_ids) -> dict[str, _Target]:
     for uid, gid, roles in m.GroupMember.objects.filter(user_id__in=ids).values_list('user_id', 'group_id', 'roles'):
         if str(uid) in out and roles:
             out[str(uid)].group_roles[str(gid)] = list(roles)
+    # Rights held through a custom role (AD-10) protect the account like the built-in roles they stand for.
+    from .rights import grants_of_users
+    for uid, by_company in grants_of_users(ids).items():
+        if uid in out:
+            for cid, roles in by_company.items():
+                out[uid].roles_by_company.setdefault(cid, []).extend(roles)
     return out
 
 

@@ -415,7 +415,7 @@ def me(user: AuthUser, today: str | None = None) -> dict:
     ledger = (LeaveLedger.objects.filter(employee_id=employee_id, leave_type=OuterRef('pk')).order_by()
               .values('leave_type').annotate(s=Sum('delta_days')).values('s'))
     balance = Coalesce(Subquery(ledger), 0, output_field=DecimalField())
-    balances = list(LeaveType.objects.filter(company_id__in=Subquery(company_of_employee))
+    balances = list(LeaveType.objects.filter(company_id__in=Subquery(company_of_employee), active=True)
                     .filter(~Q(accrual_basis=LeaveType.AccrualBasis.NONE) | Q(code='SUBSTITUTE'))
                     .annotate(balance=Cast(Cast(balance, DecimalField(max_digits=8, decimal_places=2)), TextField()))
                     .order_by('sort_order')

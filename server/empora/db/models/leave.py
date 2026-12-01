@@ -44,7 +44,20 @@ class LeaveLedger(models.Model):
         return f'LeaveLedger {self.id}'
 
 
+class LeaveTakenManager(models.Manager.from_queryset(CompanyQuerySet)):
+    """Leave taken. A claim for compensatory leave (kind 'add') is not leave on any day, so every query that asks who
+    is on leave, what is pending or what a day was leaves claims out; the list HR reads, the approval and the
+    claim's own code use `LeaveRequest.all_kinds`."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind='take')
+
+
 class LeaveRequest(models.Model):
+    class Kind(models.TextChoices):
+        TAKE = 'take', 'Take'
+        ADD = 'add', 'Add'
+
     class HalfDay(models.TextChoices):
         FIRST_HALF = 'first_half', 'First half'
         SECOND_HALF = 'second_half', 'Second half'
@@ -81,9 +94,15 @@ class LeaveRequest(models.Model):
     bridge_type = models.ForeignKey('LeaveType', models.DO_NOTHING, related_name='leave_requests_as_bridge_type', blank=True, null=True)
     bridge_from = models.DateField(blank=True, null=True)
     bridge_to = models.DateField(blank=True, null=True)
+    kind = models.TextField(choices=Kind, db_default='take')
+    # HR assigned it and it was approved at once (no chain).
+    assigned = models.BooleanField(db_default=False)
+    # The request HR's edit replaced (cancel and replace in one step).
+    replaces = models.ForeignKey('self', models.DO_NOTHING, related_name='replaced_by', blank=True, null=True)
 
     company_scope = 'employee__company'
-    objects = CompanyQuerySet.as_manager()
+    objects = LeaveTakenManager()
+    all_kinds = CompanyQuerySet.as_manager()
 
     class Meta:
         db_table = 'leave_request'
@@ -138,6 +157,31 @@ class LeaveType(models.Model):
     separation_encash_cap = models.DecimalField(max_digits=7, decimal_places=3, blank=True, null=True)
     year_end_order = models.TextField(choices=[('carry_first', 'Carry forward first'), ('encash_first', 'Encash first')],
                                       db_default='carry_first')
+    # Compensatory leave a claim earns (LV-11): credit for a full and a half day worked, the most in a month and in one
+    # claim (null = no limit) and whether a day without attendance may be claimed.
+    comp_full_credit = models.DecimalField(max_digits=5, decimal_places=3, db_default=1)
+    comp_half_credit = models.DecimalField(max_digits=5, decimal_places=3, db_default=0.5)
+    comp_monthly_cap = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)
+    comp_max_per_request = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)
+    comp_without_attendance = models.BooleanField(db_default=False)
+    # Setup as Rigo's Leave Types and Rules form holds it (LV-4, LV-8; migration 0210). A disabled type is hidden from
+    # apply and assign and skipped by accrual and year end; its history stays.
+    active = models.BooleanField(db_default=True)
+    short_name = models.TextField(blank=True, null=True)
+    disabled_at = models.DateTimeField(blank=True, null=True)
+    disabled_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='disabled_by',
+                                    blank=True, null=True)
+    # Request rules: how far ahead and back a request may start (days, null = no limit), the least days per request
+    # (ignored for half days and hours), whether a reason is needed, and whether employees may ask for it themselves
+    # (HR can always assign it). 'Most days per request' is max_consecutive_days.
+    max_days_ahead = models.IntegerField(blank=True, null=True)
+    max_days_back = models.IntegerField(blank=True, null=True)
+    min_days = models.DecimalField(max_digits=6, decimal_places=2, db_default=0)
+    reason_required = models.BooleanField(db_default=False)
+    employees_can_request = models.BooleanField(db_default=True)
+    allow_on_holidays = models.BooleanField(db_default=True)
+    # Applies to: empty = everyone; else only people whose worker category (Rigo's employment status) is listed.
+    applies_to_categories = ArrayField(models.UUIDField(), db_default=[])
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

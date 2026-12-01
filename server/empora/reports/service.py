@@ -34,7 +34,7 @@ from empora.db.models import (
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
-from . import attendance_deduction, attendance_summary
+from . import attendance_deduction, attendance_summary, leave_ledger, workday_summary
 from . import overtime
 from .adhoc import (ADHOC_DATASETS, AdhocDefinitionIn, build_adhoc_query, column_options, datasets as adhoc_datasets,
                     parse_definition, plain_dict)
@@ -65,6 +65,10 @@ RegisterQuery = query_serializer('RegisterQuery', {'bsYear': serializers.Integer
                                                    **_placement_fields()})
 SummaryQuery = query_serializer('SummaryQuery', summary_fields(_placement_fields()))
 DeductionQuery = query_serializer('DeductionQuery', deduction_fields(_placement_fields()))
+LeaveMonthlyQuery = query_serializer('LeaveMonthlyQuery', leave_ledger.monthly_fields(_placement_fields()))
+LeaveAnnualQuery = query_serializer('LeaveAnnualQuery', leave_ledger.annual_fields(_placement_fields()))
+LeaveRangeQuery = query_serializer('LeaveRangeQuery', leave_ledger.range_fields(_placement_fields()))
+WorkdayQuery = query_serializer('WorkdayQuery', workday_summary.workday_fields(_placement_fields()))
 PunchAuditQuery = query_serializer('PunchAuditQuery', {'from': IsoDateField(), 'to': IsoDateField(),
                                                        'employeeId': serializers.UUIDField()})
 
@@ -257,7 +261,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
                       .filter(placed_in(cid, q, ref='pk', on=today)).order_by('emp_code')
                       .values('id', 'emp_code', 'name_en'))
-        types = list(LeaveType.objects.for_company(cid).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
+        types = list(LeaveType.objects.for_company(cid).filter(active=True).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
                      .order_by('sort_order', 'code').values('id', 'code', *CAP_FIELDS))
         balance = {(r['employee_id'], r['leave_type_id']): r['n'] for r in LeaveLedger.objects.for_company(cid)
                    .values('employee_id', 'leave_type_id').annotate(n=Sum('delta_days'))}
@@ -362,11 +366,25 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         _require(user, 'hr')
         return attendance_deduction.report(cid, user, _q(DeductionQuery, query), days, team=team, placed_in=placed_in)
 
+    if name in ('leave-monthly', 'leave-annual', 'leave-adjustments', 'leave-log'):
+        # RigoHR's Monthly and Annual Leave Balances, Leave Adjustment Report and Leave Logs (LV-13), from the ledger.
+        _require(user, 'hr')
+        serializer, build = {'leave-monthly': (LeaveMonthlyQuery, leave_ledger.monthly),
+                             'leave-annual': (LeaveAnnualQuery, leave_ledger.annual),
+                             'leave-adjustments': (LeaveRangeQuery, leave_ledger.adjustments),
+                             'leave-log': (LeaveRangeQuery, leave_ledger.log)}[name]
+        return build(cid, user, _q(serializer, query), placed_in=placed_in)
+
+    if name == 'workday-summary':
+        # RigoHR's Workday Summary and its Leavewise Detail (LV-14).
+        return workday_summary.report(cid, user, _q(WorkdayQuery, query), days, team=team, placed_in=placed_in)
+
     raise NotFoundError('not found')
 
 
 ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'ot-summary', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
-                      'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic', 'attendance-deduction')
+                      'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic', 'attendance-deduction',
+                      'leave-monthly', 'leave-annual', 'leave-adjustments', 'leave-log', 'workday-summary')
 
 
 # ---------------------------------------------------------------- ad-hoc report builder (HR)

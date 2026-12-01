@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dualDate, fiscalLabel, fmtDateLong, fmtMoney, fmtTime, groupDigits, listOf, minutesToHm, plural } from './format';
+import {
+  addDays,
+  dualDate,
+  fiscalLabel,
+  fmtAd,
+  fmtDateLong,
+  fmtMoney,
+  fmtTime,
+  groupDigits,
+  listOf,
+  minutesToHm,
+  plural,
+  setDateDisplay,
+} from './format';
 import { roleList } from './access';
 
 describe('format helpers', () => {
@@ -58,5 +71,23 @@ describe('words for counts and lists', () => {
     expect(roleList(['hr', 'payroll_admin', 'employee'])).toBe('HR, Payroll admin and Employee');
     expect(roleList(['manager', 'hr'], 'or')).toBe('Manager or HR');
     expect(roleList([])).toBe('');
+  });
+});
+
+describe('date display (AD-26)', () => {
+  it('shows BS, AD or both as the person chose', () => {
+    try {
+      setDateDisplay('bs');
+      const bs = fmtAd('2026-10-14');
+      expect(bs).toMatch(/^\d{1,2} \w+ 20\d\d$/);
+      setDateDisplay('ad');
+      expect(fmtAd('2026-10-14')).toBe('14 Oct 2026');
+      setDateDisplay('both');
+      expect(fmtAd('2026-10-14')).toBe(`${bs} (14 Oct 2026)`);
+      setDateDisplay('nonsense');
+      expect(fmtAd('2026-10-14')).toBe(bs);
+    } finally {
+      setDateDisplay('bs');
+    }
   });
 });

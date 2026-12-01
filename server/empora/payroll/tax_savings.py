@@ -297,7 +297,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                                             'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)}),
                                         ssf_add := ssf_additional_paid(company_id, emp, fy.start_year)),
         'loans': [], 'rules': rules, 'policy': policy,
-        'extras': {'monthsOfServiceInFy': months},
+        'extras': {'monthsOfServiceInFy': months, **({'femaleRebateAllFemale': True} if policy['femaleRebateAll'] else {})},
     }
     return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month, 'ssfAdditional': ssf_add}
 

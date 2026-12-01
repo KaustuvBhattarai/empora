@@ -35,6 +35,8 @@ from empora.db.models import StoredFile
 from .office_scan import DOC, DOCX, OLE_MAGIC, doc_problem, docx_problem
 
 FILE_MAX_BYTES = 4 * 1024 * 1024
+#: No upload is larger than this; a purpose may allow more than FILE_MAX_BYTES up to it (a leave document: 5 MB, as in Rigo).
+FILE_CEILING = 5 * 1024 * 1024
 IMAGE_MIMES = ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
 DOCUMENT_MIMES = ('application/pdf', *IMAGE_MIMES, DOCX, DOC)
 #: Types a browser shows itself; anything else (Word) is always sent as a download.
@@ -83,7 +85,7 @@ def _allowed_text(allowed) -> str:
 
 def check_file(mime: str, data: bytes, *, allowed=DOCUMENT_MIMES, max_bytes: int | None = None) -> ParsedFile:
     """Check type, size and signature of raw bytes (e.g. a multipart upload)."""
-    limit = min(max_bytes or FILE_MAX_BYTES, FILE_MAX_BYTES)
+    limit = min(max_bytes or FILE_MAX_BYTES, FILE_CEILING)
     if mime not in allowed:
         raise BadRequestError(f'The file must be {_allowed_text(allowed)}.')
     if len(data) == 0:
@@ -113,7 +115,7 @@ def parse_upload(data_url: str, *, allowed=DOCUMENT_MIMES, max_bytes: int | None
 
 def parse_uploaded_file(f, *, allowed=DOCUMENT_MIMES, max_bytes: int | None = None) -> ParsedFile:
     """A Django UploadedFile from a multipart form. The type comes from the bytes' signature, not the browser."""
-    limit = min(max_bytes or FILE_MAX_BYTES, FILE_MAX_BYTES)
+    limit = min(max_bytes or FILE_MAX_BYTES, FILE_CEILING)
     data = f.read(limit + 1)
     mime = next((m for m, sig in _SIGNATURES.items() if sig(data)), getattr(f, 'content_type', '') or '')
     return check_file(mime, data, allowed=allowed, max_bytes=max_bytes)

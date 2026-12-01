@@ -13,9 +13,10 @@ import pytest
 from django.core import mail as outbox
 from django.test import Client
 
-from empora.core import auth, recovery
+from empora.core import auth, custom_roles, recovery, users
 from empora.core.clock import npt_today
-from empora.core.errors import UnauthorizedError
+from empora.core.crypto import hash_password
+from empora.core.errors import BadRequestError, UnauthorizedError
 from empora.core.provisioning import close_leavers
 from empora.db.models import AppUser, AuditLog, PasswordResetToken, SignInPin
 from tests.web.factories import PW, make_company, make_employee, make_user, signed_in_client
@@ -280,3 +281,72 @@ def test_changing_a_login_is_audited_and_ends_the_persons_sessions(admin, hr, co
     entry = AuditLog.objects.get(action='change_login', row_id=str(u.id))
     assert (entry.before, entry.after) == ({'email': 'old.login@plant.test'}, {'email': 'new.login@plant.test'})
     assert can_sign_in('new.login@plant.test', PW) and not can_sign_in('old.login@plant.test', PW)
+
+
+# ---------------------------------------------------------------- with custom roles (AD-10)
+
+def _custom_admin_role(admin_user):
+    return custom_roles.create_role(admin_user, {'name': 'Office admin', 'rights': ['administration']})
+
+
+def test_a_pending_account_holding_a_custom_admin_role_still_cannot_sign_in_or_count_as_admin(admin, co):
+    ac, admin_user = admin
+    e = make_employee(co, code='P001', name='Pending Person')
+    made = create(ac, [e])['created'][0]
+    role = _custom_admin_role(admin_user)
+    custom_roles.assign(admin_user, role['id'], {'userIds': [made['userId']]})
+    # Even with a password somehow set, a pending account does not sign in and acts nowhere.
+    AppUser.objects.filter(pk=made['userId']).update(password_hash=hash_password(PW))
+    assert AppUser.objects.get(pk=made['userId']).status == 'pending'
+    assert not can_sign_in(made['login'], PW)
+    assert users.company_roles(str(co.id), made['userId']) is None
+    assert users.custom_admins(str(co.id)) == 0
+    assert users.admins_who_could_sign_in(str(co.id)) == 1
+
+
+def test_the_admin_checks_count_administrators_by_custom_role(admin, co):
+    ac, admin_user = admin
+    bc, b = signed_in_client(co, roles=('employee',))
+    role = _custom_admin_role(admin_user)
+    custom_roles.assign(admin_user, role['id'], {'userIds': [b.id]})
+    # The built-in administrator still cannot drop their own admin role.
+    assert patch(ac, f'{USERS}/{admin_user.id}', {'roles': ['hr']}).status_code == 400
+    # The administrator by custom role changes their built-in roles and stays an administrator.
+    r = patch(bc, f'{USERS}/{b.id}', {'roles': ['employee', 'hr']})
+    assert r.status_code == 200, r.content
+    assert 'admin' in users.company_roles(str(co.id), b.id)
+    # They count as the other administrator, so the built-in one can be disabled; then they are the last one.
+    assert patch(bc, f'{USERS}/{admin_user.id}', {'status': 'disabled'}).status_code == 200
+    assert users.admins_who_could_sign_in(str(co.id)) == 1
+    b_now = auth.resolve_session(bc.cookies[auth.SESSION_COOKIE].value)
+    with pytest.raises(BadRequestError):
+        custom_roles.unassign(b_now, role['id'], {'userIds': [b.id]})
+
+
+def test_the_leaver_job_closes_an_administrator_by_custom_role_and_the_grant_gives_nothing(admin, co):
+    _ac, admin_user = admin
+    e = make_employee(co, code='X001', name='Custom Admin')
+    holder = make_user(co, employee=e, email='custom.admin@plant.test')
+    role = _custom_admin_role(admin_user)
+    custom_roles.assign(admin_user, role['id'], {'userIds': [holder.id]})
+    assert users.custom_admins(str(co.id)) == 1
+    today = npt_today()
+    e.exit_date = today - timedelta(days=1)
+    e.save(update_fields=['exit_date'])
+    assert close_leavers(today)['accountsClosed'] == 1
+    assert AppUser.objects.get(pk=holder.id).status == 'disabled'
+    # The grant row stays (the role's history), but a disabled account holds nothing anywhere.
+    assert users.company_roles(str(co.id), holder.id) is None
+    assert users.custom_admins(str(co.id)) == 0
+    assert not can_sign_in('custom.admin@plant.test', PW)
+
+
+def test_retired_employees_without_a_login_are_left_alone_by_the_leaver_job(co):
+    """Imported leavers (exited, exit date in the past) with no account: the first run touches no account at all."""
+    past = npt_today() - timedelta(days=400)
+    for n in range(3):
+        make_employee(co, code=f'R00{n}', name=f'Retired {n}', status='exited', exit_date=past)
+    desk = make_user(co, roles=('hr',), employee=make_employee(co, code='H001'), email='hr.desk@plant.test')
+    before = AuditLog.objects.count()
+    assert close_leavers() == {'accountsClosed': 0, 'membershipsClosed': 0}
+    assert AppUser.objects.get(pk=desk.id).status == 'active' and AuditLog.objects.count() == before

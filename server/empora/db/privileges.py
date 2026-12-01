@@ -46,6 +46,8 @@ NARROWER: dict[str, frozenset[str]] = {
     # Flexi settlements (AT-22): posted once per person and month and reversed by a status change with the reason,
     # never removed (the leave and overtime they posted point back at them).
     'flexi_settlement': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Where each audit row was written from (AD-8, the change log): added with its audit row, never changed or removed.
+    'audit_context': frozenset({'SELECT', 'INSERT'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -135,6 +137,9 @@ FULL: frozenset[str] = frozenset({
     # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
     'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
 }) | frozenset({
+    # Holiday groups and their members (LV-7), and weekly off history by date (LV-15): HR changes and removes them.
+    'holiday_group', 'holiday_group_member', 'company_weekly_off', 'employee_weekly_off',
+}) | frozenset({
     # Organization resources (EV-27): categories, access groups and acknowledgement templates, removable once no
     # resource uses them.
     'resource_category', 'resource_access_group', 'resource_ack_template',
@@ -181,6 +186,14 @@ FULL: frozenset[str] = frozenset({
     'pay_matrix', 'project_allocation',
     # Replacing an approver, mass career events with their rows, and the disciplinary ladder's dated steps.
     'approver_change', 'career_batch', 'career_batch_row', 'disciplinary_step',
+}) | frozenset({
+    # Attendance history import: the files loaded and the past days they wrote (a re-import replaces a day).
+    'attendance_import_batch', 'imported_attendance_day',
+    # Custom roles (AD-10): a company's roles, switched off rather than removed, and who holds them (an administrator
+    # removes a holder; the audit log keeps who held what).
+    'company_role', 'company_role_member',
+    # Job architecture (AD-11): job families and the levels a job title is open to, edited by HR.
+    'job_family', 'designation_level',
 })
 
 

@@ -33,7 +33,7 @@ from empora.db.models import (AdditionalResponsibility, AdvanceRequest, Allowanc
                               CitChangeRequest, CitPlan, Company, EducationFeeEntry, EmployeeAccess, EmployeeAttendanceRule,
                               EmployeeBackground, EmployeeFacility, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
                               EmployeeProxy, EmployeeVehicle, ExitSettlement, FlexiSettlement, HeadAssignment, InsurancePolicy,
-                              LatePenaltyLine, LeaveAdjustmentRequest, ManualAttendanceMonth, PayChangeBatchRow,
+                              ImportedAttendanceDay, LatePenaltyLine, LeaveAdjustmentRequest, ManualAttendanceMonth, PayChangeBatchRow,
                               ProjectAllocation, RemoteAreaPosting, RemoteAssignment, SsfAdditional, SsfAdditionalRequest,
                               CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
                               DonationEntry, EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
@@ -47,7 +47,7 @@ from empora.db.models import (AdditionalResponsibility, AdvanceRequest, Allowanc
                               PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
-                              Roster, SalaryAssignment, SalaryAssignmentHistory, SalaryAssignmentLine, Session, ShiftAssignment, ShiftSwap,
+                              EmployeeWeeklyOff, HolidayGroupMember, Roster, SalaryAssignment, SalaryAssignmentHistory, SalaryAssignmentLine, Session, ShiftAssignment, ShiftSwap,
                               SignInPin, Suggestion,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
@@ -137,6 +137,9 @@ SECTIONS: tuple[Section, ...] = (
     # Time and attendance
     S('shiftAssignments', ShiftAssignment, 'employee'),
     S('roster', Roster, 'employee'),
+    # The person's own weekly off by date (LV-15) and the holiday groups that name them (LV-7).
+    S('weeklyOffRules', EmployeeWeeklyOff, 'employee', fields=('effective_from', 'days', 'note')),
+    S('holidayGroups', HolidayGroupMember, 'employee', fields=('group__name',)),
     # The optional holidays the employee takes (or took: withdrawn ones are kept), with the holiday's name and date.
     S('optionalHolidays', HolidayElection, 'employee',
       fields=('id', 'holiday_id', 'holiday__name_en', 'holiday__local_date', 'observance', 'created_at', 'withdrawn_at')),
@@ -166,6 +169,7 @@ SECTIONS: tuple[Section, ...] = (
     S('attendanceRules', EmployeeAttendanceRule, 'employee'),
     S('remoteWork', RemoteAssignment, 'employee'),
     S('manualAttendanceMonths', ManualAttendanceMonth, 'employee'),
+    S('importedAttendanceDays', ImportedAttendanceDay, 'employee'),     # attendance history import
     S('flexiSettlements', FlexiSettlement, 'employee'),
     S('attendanceCarried', AttendanceCarry, 'employee'),
     S('attendanceReopened', AttendanceReopen, 'employee'),
@@ -303,6 +307,8 @@ ACCOUNT_EXCLUDED: dict[str, str] = {
     'task_reminder_sent.user': 'Which task reminders were sent, so that none is sent twice.',
     'approver_delegate.user': 'Approval delegations: arrangements made in a work role.',
     'user_group_member.user': 'Approval groups: company records that route requests to approvers.',
+    'company_role_member.user': 'Custom roles held (AD-10): access the company gives in a work role, shown on the Users '
+                                'page and in the change log.',
 }
 
 

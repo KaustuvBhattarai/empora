@@ -28,4 +28,12 @@ urlpatterns = [
          name='api_flexi_settlement_history'),
     path('api/v1/attendance/flexi/settlement/<str:settlement_id>/reverse', api_views.FlexiSettlementReverseView.as_view(),
          name='api_flexi_settlement_reverse'),
+    path('api/v1/attendance/weekly-off/company', api_views.WeeklyOffCompanyView.as_view(), name='api_weekly_off_company'),
+    path('api/v1/attendance/weekly-off/company/<str:rule_id>', api_views.WeeklyOffCompanyRuleView.as_view(),
+         name='api_weekly_off_company_rule'),
+    path('api/v1/attendance/weekly-off/employees', api_views.WeeklyOffEmployeesView.as_view(), name='api_weekly_off_employees'),
+    path('api/v1/attendance/weekly-off/employees/import', api_views.WeeklyOffEmployeesImportView.as_view(),
+         name='api_weekly_off_employees_import'),
+    path('api/v1/attendance/weekly-off/employees/<str:rule_id>', api_views.WeeklyOffEmployeeRuleView.as_view(),
+         name='api_weekly_off_employee_rule'),
 ]

@@ -180,6 +180,12 @@ class TripsView(_View):
         return _created(ex.request_travel(request.user, request.data))
 
 
+class TravelDashboardView(_View):
+    @extend_schema(parameters=[s.TripsQueryIn], responses=dict)
+    def get(self, request):
+        return Response(ex.travel_dashboard(request.user, request.query_params.dict()))
+
+
 class TripView(_View):
     @extend_schema(responses=dict)
     def get(self, request, id):

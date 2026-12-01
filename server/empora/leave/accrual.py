@@ -52,7 +52,7 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
         return {'employees': 0, 'postings': 0, 'expired': 0, 'bsYear': bs_year, 'bsMonth': bs_month, 'beforeGoLive': True}
     bounds = bs_month_bounds(bs_year, bs_month)
     start_ad, end_ad = bounds['startAd'], bounds['endAd']
-    types = type_rows(LeaveType.objects.for_company(company_id).exclude(accrual_basis=Basis.NONE))
+    types = type_rows(LeaveType.objects.for_company(company_id).filter(active=True).exclude(accrual_basis=Basis.NONE))
     emps = list(Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)
                 .filter(Q(join_date__isnull=True) | Q(join_date__lte=day(end_ad))).order_by('id')
                 .values('id', 'gender', 'join_date'))
@@ -154,7 +154,7 @@ def allocate_annual_leave(company_id: str, as_of_ad: str, employee_id: str | Non
     company_id = str(company_id)
     fy = fiscal_year_of(ad_to_bs(as_of_ad))
     fy_start, next_fy_start = day(fy.start_ad), day(fiscal_year(fy.start_year + 1).start_ad)
-    types = type_rows(LeaveType.objects.for_company(company_id).filter(accrual_basis=Basis.ANNUAL, accrual_days__gt=0))
+    types = type_rows(LeaveType.objects.for_company(company_id).filter(active=True, accrual_basis=Basis.ANNUAL, accrual_days__gt=0))
     if not types:
         return 0
     emps = (Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)

@@ -4,12 +4,20 @@ overtime by overtime type, with the days, the time and the pay of each type and 
 
 - The overtime: slips posted by a locked run (status posted), by the day the hours were worked (local_date). The range
   is given in AD, or in BS with calendar=bs.
-- The types: until overtime types are configurable (PS-18), the day type stands for them: Working day, Weekly off and
-  Holiday, each paid at its own ot.multiplier. Only the types with overtime in the range get columns.
-- The pay: the OT line of the payslip that paid the slip, shared among that payslip's slips by what each was worth
-  (minutes x the day type's multiplier, plus night minutes x the night premium rate), to the paisa, the remainder going
-  to the largest shares. A payslip's slips therefore add up to its OT line exactly, one-time OT included, and each
-  person's pay equals the OT lines paid for the overtime in the range.
+- The types: the overtime types (PS-18; Rigo's Overtime Types, for example Casual worker, Festival Overtime and
+  Saturdays at HKU) of the slips that had one when the run paid them (the day's approved request, else the automatic
+  rule that found it; payslip inputs_snapshot otSlips[].otTypeId). Overtime with no type keeps its day type in place of
+  one: Working day, Weekly off and Holiday, each paid at its own ot.multiplier. Only the types with overtime in the
+  range get columns, the overtime types first, in their order.
+- The pay of typed overtime: the amount the run paid for the type (inputs_snapshot otTypes[].amount, on the type's
+  earning), shared among that payslip's slips of the type by minutes. Minutes of the type the run paid from a manual
+  attendance record (no slip, no day) keep their share out of the report.
+- The pay of overtime with no type: the OT line of the payslip that paid the slip, less what typed overtime put on it,
+  shared among that payslip's untyped slips by what each was worth (minutes x the day type's multiplier, plus night
+  minutes x the night premium rate). One-time OT on the line goes with it; on a payslip with typed slips only, it is
+  shared among them by minutes. Every share is to the paisa, the remainder going to the largest shares, so a payslip's
+  slips add up exactly to what it paid for overtime and each person's pay equals the overtime lines paid for the
+  overtime in the range.
 - The shared filters (PR-11) apply to the paying payslip's saved placement; branch and department are those of the
   person's latest paying payslip in the range.
 """
@@ -28,7 +36,7 @@ from empora.core.bsdate import bs_range
 from empora.core.collation import collate_key
 from empora.core.errors import BadRequestError
 from empora.core.validation import plain, validate
-from empora.db.models import OtSlip, PayslipLine
+from empora.db.models import OtSlip, OtType, PayslipLine
 
 from .pay_lines import _require, with_csv
 from .queries import locked_payslips
@@ -91,7 +99,8 @@ def extra_hours(user, query: dict) -> dict:
     pay_qs = scoped(company_id, locked_payslips().filter(run__company_id=company_id,
                                                          id__in={s['posted_payslip_id'] for s in found}), qy, to_ad=to_ad)
     payslips = {str(p['id']): p for p in pay_qs.values(
-        'id', 'employee_id', ot=F('inputs_snapshot__otSlips'), placement=F('inputs_snapshot__placement'),
+        'id', 'employee_id', ot=F('inputs_snapshot__otSlips'), ot_types=F('inputs_snapshot__otTypes'),
+        placement=F('inputs_snapshot__placement'),
         end_ad=F('run__period__end_ad'), designation=F('employee__designation'), job_level=F('employee__job_level'),
         name=F('employee__name_en'), emp_code=F('employee__emp_code'))}
     found = [s for s in found if str(s['posted_payslip_id']) in payslips]
@@ -107,13 +116,35 @@ def extra_hours(user, query: dict) -> dict:
         paid_by.setdefault(str(s['posted_payslip_id']), []).append({'id': str(s['id']), 'min': s['approved_min'], 'dayType': s['day_type']})
     cache: dict = {}
     pay: dict[str, D] = {}
+    kind: dict[str, str] = {}      # slip id -> its overtime type id, else its day type
+    type_names: dict[str, str] = {}
     with localcontext(ENGINE_CONTEXT):
         for pid, p in payslips.items():
             slips = p['ot'] if isinstance(p['ot'], list) else paid_by.get(pid, [])
+            typed_paid = [t for t in (p['ot_types'] if isinstance(p['ot_types'], list) else []) if t.get('otTypeId')]
             mult = _multipliers(str(p['end_ad']), cache)
-            weights = {str(sl['id']): D(int(sl['min'])) * D(str(mult.get(sl['dayType'], 1)))
-                       + D(int(sl.get('nightMin') or 0)) * D(str(sl.get('nightRate') or 0)) for sl in slips}
-            pay.update(_shares(ot_line[pid], weights))
+            residual = ot_line[pid]
+            for t in typed_paid:
+                tid = str(t['otTypeId'])
+                type_names.setdefault(tid, t.get('name') or tid)
+                if t.get('code') == 'OT':
+                    residual -= D(t['amount'])
+                mine = {str(sl['id']): D(int(sl['min'])) for sl in slips if str(sl.get('otTypeId') or '') == tid}
+                rest = D(int(t.get('minutes') or 0)) - sum(mine.values(), D(0))
+                pay.update({k: v for k, v in _shares(D(t['amount']), {**mine, **({'~': rest} if rest > 0 else {})}).items()
+                            if k != '~'})
+            for sl in slips:
+                kind[str(sl['id'])] = str(sl['otTypeId']) if sl.get('otTypeId') else sl['dayType']
+            untyped = {str(sl['id']): D(int(sl['min'])) * D(str(mult.get(sl['dayType'], 1)))
+                       + D(int(sl.get('nightMin') or 0)) * D(str(sl.get('nightRate') or 0)) for sl in slips if not sl.get('otTypeId')}
+            if not untyped and residual:
+                untyped = {str(sl['id']): D(int(sl['min'])) for sl in slips}
+            for k, v in _shares(residual, untyped).items():
+                pay[k] = pay.get(k, D(0)) + v
+        for t in OtType.objects.for_company(company_id).filter(pk__in=list(type_names)).values('id', 'name'):
+            type_names[str(t['id'])] = t['name']
+        order = {str(i): n for n, i in enumerate(OtType.objects.for_company(company_id).filter(pk__in=list(type_names))
+                                                 .order_by('sort_order', 'name').values_list('id', flat=True))}
         places = slip_placements(company_id, list(payslips.values()))
         people: dict[str, dict] = {}
         for s in sorted(found, key=lambda s: (s['local_date'], str(s['id']))):
@@ -124,11 +155,14 @@ def extra_hours(user, query: dict) -> dict:
             if str(p['end_ad']) >= row['_end']:
                 place = places[str(p['id'])]
                 row.update(_end=str(p['end_ad']), branch=place['branch'] or '', department=place['department'] or '')
-            t = row['_types'].setdefault(s['day_type'], {'days': set(), 'min': 0, 'pay': D(0)})
+            t = row['_types'].setdefault(kind.get(str(s['id']), s['day_type']), {'days': set(), 'min': 0, 'pay': D(0)})
             t['days'].add(s['local_date'])
             t['min'] += int(s['approved_min'])
             t['pay'] += pay.get(str(s['id']), D(0))
-        used = [(k, label) for k, label in TYPES if any(k in r['_types'] for r in people.values())]
+        seen = {k for r in people.values() for k in r['_types']}
+        used = ([(k, type_names[k]) for k in sorted((k for k in seen if k in type_names),
+                                                    key=lambda k: (order.get(k, len(order)), collate_key(type_names[k])))]
+                + [(k, label) for k, label in TYPES if k in seen])
         rows, grand = [], {'days': 0, 'min': 0, 'pay': D(0), **{k: {'days': 0, 'min': 0, 'pay': D(0)} for k, _ in used}}
         for r in sorted(people.values(), key=lambda r: (collate_key(r['empCode'] or ''), collate_key(r['name'] or ''))):
             types = r.pop('_types')

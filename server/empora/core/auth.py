@@ -227,13 +227,16 @@ def _home_left(u, today) -> bool:
     return bool(u.employee_id) and u.employee.exit_date is not None and u.employee.exit_date < today
 
 
-def company_access(u, today=None, *, has_memberships: bool | None = None,
-                   has_group_roles: bool | None = None) -> tuple[list[CompanyRef], dict[str, tuple[str, ...]]]:
+def company_access(u, today=None, *, has_memberships: bool | None = None, has_group_roles: bool | None = None,
+                   has_custom_roles: bool | None = None) -> tuple[list[CompanyRef], dict[str, tuple[str, ...]]]:
     """
     The companies an app_user row can work in (home first, then by name) and its group roles by group id:
     the home company (unless the home employee has left), active memberships whose employee has not left, and every
     company of a group the person holds a group role in (merged into the roles of a company they already have).
-    has_memberships / has_group_roles=False skip the queries when the caller already knows there are none.
+    The built-in roles given by the active custom roles the person holds in their home company or a membership
+    (empora.core.rights, AD-10) are merged into that company's roles.
+    has_memberships / has_group_roles / has_custom_roles=False skip the queries when the caller already knows there
+    are none.
     """
     from .collation import collate_key
     m = _models()
@@ -266,6 +269,12 @@ def company_access(u, today=None, *, has_memberships: bool | None = None,
         if str(ms.company_id) not in refs:
             add(ms.company, roles=list(ms.roles), employee_id=ms.employee_id and str(ms.employee_id),
                 is_default=ms.is_default)
+    if refs and has_custom_roles is not False:
+        # Custom roles count only where the person has an account or a membership of their own (never through a
+        # group role alone), and only while the role is active: a change applies at the next request.
+        from .rights import grants_by_company
+        for cid, granted in grants_by_company(u.pk, list(refs)).items():
+            refs[cid]['roles'] = _merge_roles(refs[cid]['roles'], set(granted))
     groups: dict[str, tuple[str, ...]] = {}
     if not home_left and has_group_roles is not False:
         groups = {str(g): tuple(r) for g, r in m.GroupMember.objects.filter(user_id=u.pk).values_list('group_id', 'roles')}
@@ -329,7 +338,8 @@ def _user_in(u, requested_company, today=None, hints: dict | None = None) -> Aut
     m = _models()
     today = today or npt_today()
     hints = hints or {}
-    refs, groups = company_access(u, today, has_memberships=hints.get('memberships'), has_group_roles=hints.get('group'))
+    refs, groups = company_access(u, today, has_memberships=hints.get('memberships'), has_group_roles=hints.get('group'),
+                                  has_custom_roles=hints.get('custom'))
     if not refs and _home_left(u, today):
         return None
     active = _pick_active(refs, requested_company)
@@ -419,6 +429,8 @@ def _start_session(u, meta: SessionMeta, two_factor: bool, *, temporary: bool = 
     start = next((r for r in refs if r.is_default), None) or next((r for r in refs if r.home), None) or (refs[0] if refs else None)
     active = start.id if start and not start.home else None
     token = random_token()
+    from . import audit_context
+    audit_context.set_company(start.id if start else u.company_id)
     m.AppUser.objects.filter(pk=u.pk).update(failed_logins=0, locked_until=None, last_login_at=Now())
     m.Session.objects.create(token_hash=sha256_hex(token), user_id=u.pk, expires_at=now() + SESSION_TTL, ip=meta.ip,
                              user_agent=(meta.user_agent or '')[:200] or None, two_factor=two_factor,
@@ -611,6 +623,8 @@ def resolve_session(token: str, touch: bool = True) -> AuthUser | None:
          .filter(token_hash=h, revoked_at__isnull=True, expires_at__gt=Now(), user__status=m.AppUser.Status.ACTIVE)
          .annotate(has_memberships=Exists(_member_companies(OuterRef('user_id'), today)),
                    has_group_roles=Exists(m.GroupMember.objects.filter(user_id=OuterRef('user_id'))),
+                   has_custom_roles=Exists(m.CompanyRoleMember.objects.filter(user_id=OuterRef('user_id'),
+                                                                              role__status=m.CompanyRole.Status.ACTIVE)),
                    home_policy=Subquery(m.CompanySetting.objects.filter(company_id=OuterRef('user__company_id'),
                                                                          key='security.policy')
                                         .values('value__require2faRoles')[:1], output_field=models.JSONField()),
@@ -627,7 +641,8 @@ def resolve_session(token: str, touch: bool = True) -> AuthUser | None:
         m.Session.objects.filter(token_hash=h).update(revoked_at=Now())
         return None
     user = _user_in(s.user, s.active_company_id, today, hints={
-        'memberships': s.has_memberships, 'group': s.has_group_roles, 'home_policy': s.home_policy,
+        'memberships': s.has_memberships, 'group': s.has_group_roles, 'custom': s.has_custom_roles,
+        'home_policy': s.home_policy,
         'home_head': s.home_head, 'home_onboarding': s.home_onboarding and not s.home_onboarding_off})
     if user is None:
         return None

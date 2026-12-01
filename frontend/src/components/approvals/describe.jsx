@@ -134,7 +134,12 @@ export function describe(item) {
     case 'leave_request': {
       const days = Number(s.days);
       d.title = str(s.leaveTypeName ?? s.leaveType) || 'Leave';
-      if (s.fromTime) {
+      if (s.kind === 'add') {
+        // A claim for compensatory leave earned on the days worked: the days are added once it is approved.
+        d.title = `${d.title}: add for days worked`;
+        d.when = `${dateRange(s.from, s.to)}${s.halfDay ? ', half day' : ''}`;
+        d.amount = `+${str(s.days)} ${days === 1 ? 'day' : 'days'}`;
+      } else if (s.fromTime) {
         d.when = `${dateRange(s.from, s.to)}, ${str(s.fromTime)}–${str(s.toTime)}`;
         d.amount = `${str(s.hours)} h, ${str(s.days)} of a day`;
       } else {

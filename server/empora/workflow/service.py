@@ -766,11 +766,12 @@ def _leave_summaries(company_id: str, ids) -> dict[str, dict]:
                .filter(status__in=(LeaveRequest.Status.PENDING, LeaveRequest.Status.APPROVED),
                        from_date__lte=OuterRef('to_date'), to_date__gte=OuterRef('from_date'))
                .values('employee__name_en')[:5])
-    found = (LeaveRequest.objects.for_company(company_id).filter(pk__in=[as_uuid(i) for i in ids])
+    # all_kinds: a claim for compensatory leave (kind 'add') is approved from the same inbox.
+    found = (LeaveRequest.all_kinds.for_company(company_id).filter(pk__in=[as_uuid(i) for i in ids])
              .annotate(balance=Coalesce(Subquery(balance), Value(Decimal(0)), output_field=DecimalField()),
                        overlap=ArraySubquery(overlap))
              .values('id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason', 'from_time', 'to_time', 'hours',
-                     'balance', 'overlap', 'attachment_key', type_code=F('leave_type__code'),
+                     'balance', 'overlap', 'attachment_key', 'kind', type_code=F('leave_type__code'),
                      type_name=F('leave_type__name_en')))
     out = {}
     for lr in found:
@@ -779,7 +780,8 @@ def _leave_summaries(company_id: str, ids) -> dict[str, dict]:
         s = {
             'leaveType': lr['type_code'], 'leaveTypeName': lr['type_name'], 'from': lr['from_date'].isoformat(),
             'to': lr['to_date'].isoformat(), 'halfDay': lr['half_day'], 'days': days, 'reason': lr['reason'],
-            'balanceNow': balance_now, 'balanceAfter': _num(Decimal(str(balance_now)) - Decimal(str(days))),
+            'balanceNow': balance_now, 'balanceAfter': _num(Decimal(str(balance_now)) + (1 if lr['kind'] == 'add' else -1) * Decimal(str(days))),
+            **({'kind': 'add'} if lr['kind'] == 'add' else {}),
             'teamOverlap': list(lr['overlap'] or []),
             # The approver opens the certificate from /api/v1/leave/requests/<id>/attachment (SEC-A-13); never the key.
             'hasAttachment': bool(lr['attachment_key']),

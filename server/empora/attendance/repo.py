@@ -23,7 +23,7 @@ from empora.db.models import (
 )
 from empora.shifts.holiday_rules import holiday_map, is_holiday_for
 
-from .weekly_off import NOT_ROSTERED, is_weekly_off
+from .weekly_off import NOT_ROSTERED, is_weekly_off, with_history
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 Reg = RegularisationRequest
@@ -98,6 +98,7 @@ def get_employee(employee_id: str) -> dict | None:
          .values('id', 'company_id', 'gender', 'ot_eligible', 'weekly_off_days', 'join_date', 'exit_date').first())
     if r:
         r['id'], r['company_id'] = str(r['id']), str(r['company_id'])
+        with_history([r])
     return r
 
 

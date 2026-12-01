@@ -333,13 +333,21 @@ WHO = {
 ENGAGEMENT = {k: str(v) for k, v in EmployeeAssignment.EngagementType.choices}
 
 
-def _ledger(c: Ctx, **filters):
-    rows = LeaveLedger.objects.filter(employee=OuterRef('pk'), leave_type=OuterRef('_leave_type'),
-                                      effective_date__lte=c.today, **filters)
+def _ledger(c: Ctx, booked: bool = False, **filters):
+    """The employee's ledger for the row's leave type: up to the report date, or with `booked` every row (leave approved
+    for a later day is already in the ledger)."""
+    rows = LeaveLedger.objects.filter(employee=OuterRef('pk'), leave_type=OuterRef('_leave_type'), **filters)
+    if not booked:
+        rows = rows.filter(effective_date__lte=c.today)
     return rows.values('employee').annotate(n=Sum('delta_days')).values('n')[:1]
 
 
 def _balance(c: Ctx):
+    """The balance after booked leave: the one the leave service and the leave pages show (LV-12)."""
+    return Coalesce(Subquery(_ledger(c, booked=True), output_field=DecimalField()), Value(Decimal(0)), output_field=DecimalField())
+
+
+def _balance_today(c: Ctx):
     return Coalesce(Subquery(_ledger(c), output_field=DecimalField()), Value(Decimal(0)), output_field=DecimalField())
 
 
@@ -745,7 +753,7 @@ ADHOC_DATASETS: dict[str, Dataset] = {
         },
     ),
     'leave_balances': Dataset(
-        label='Leave balances', description='One row per employee and leave type, with the balance today.',
+        label='Leave balances', description='One row per employee and leave type, with the balance after booked leave.',
         # One row per employee and each leave type of their company (the join through company).
         rows=lambda cid: Employee.objects.for_company(cid).annotate(_leave_type=F('company__leave_types__id'))
         .filter(_leave_type__isnull=False),
@@ -756,6 +764,7 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'leave_type': C('Leave type', field('company__leave_types__name_en'), 'text'),
             'leave_code': C('Leave code', field('company__leave_types__code'), 'text'),
             'balance': C('Balance (days)', _balance, 'number'),
+            'balance_today': C('Balance today (days)', _balance_today, 'number'),
             'used': C('Used (days)', _used, 'number'),
             'paid': C('Paid leave', field('company__leave_types__paid'), 'bool'),
         },

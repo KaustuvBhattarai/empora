@@ -74,6 +74,9 @@ export const compliance = {
   // Bank transfer history (PP-26): every batch, and the bank's answer as HR records it.
   bankHistory: (params) => get('/payroll/bank-files', params),
   setBankStatus: (id, body) => patch(`/payroll/bank-files/${id}`, body),
+  // Approved expense claims waiting to be paid, by bank, and the bank file that pays them outside payroll (PP-26).
+  expenseTransfer: () => get('/payroll/expense-transfer'),
+  makeExpenseBankFile: (bank) => post('/payroll/expense-bank-files', { bank }),
   // Remote-area postings (PR-23).
   remoteAreaPostings: (params) => get('/payroll/remote-area-postings', params),
   addRemoteAreaPosting: (body) => post('/payroll/remote-area-postings', body),

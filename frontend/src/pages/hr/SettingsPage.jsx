@@ -29,6 +29,8 @@ import { SecurityPolicySettings } from '../../components/SecurityPolicySettings'
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { ConfigSummary } from './ConfigSummary';
+import { DirectorySettings } from './DirectorySettings';
 import { SstSplitSettings } from './SstSplitSettings';
 import { TaxOnPaymentSettings } from './TaxOnPaymentSettings';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -166,6 +168,21 @@ function AttendanceRules({ value, onSaved }) {
         >
           {n('otPastDatedDays', { min: 0, max: 90, suffix: ' days' }, 7)}
         </SettingRow>
+        <SettingRow
+          label="Allowances can be requested for the last"
+          description="How far back employees may ask for an allowance themselves. Leave empty for no limit. Payroll staff can enter older days."
+        >
+          <NumberInput
+            w={CONTROL_W}
+            min={0}
+            max={90}
+            suffix=" days"
+            placeholder="No limit"
+            value={p.allowancePastDatedDays ?? ''}
+            onChange={(v) => setP({ ...p, allowancePastDatedDays: v === '' || v === null ? null : Number(v) })}
+            aria-label="allowancePastDatedDays"
+          />
+        </SettingRow>
         <SettingRow label="Overtime pay">
           <Locked cite="Labour Act Sec 31(1)">1.5 times basic</Locked>
         </SettingRow>
@@ -216,6 +233,26 @@ function AttendanceRules({ value, onSaved }) {
         </SettingRow>
         <SettingRow label="Corrections per month" description="Maximum attendance corrections an employee can request each month.">
           {n('regularisationMonthlyCap', { min: 0, max: 31 })}
+        </SettingRow>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Check-in channels"
+        description="Where people can clock in from. A branch (Org structure) or a person (Attendance tools, Attendance rules) can set their own, which wins over this."
+      >
+        <SettingRow label="Clock in from the app on a phone" description="Mobile check-in.">
+          <Switch
+            checked={p.mobileClockIn !== false}
+            onChange={(e) => setP({ ...p, mobileClockIn: e.currentTarget.checked })}
+            aria-label="Clock in from the app on a phone"
+          />
+        </SettingRow>
+        <SettingRow label="Clock in from a web browser" description="Web check-in. Terminal and kiosk punches are not affected.">
+          <Switch
+            checked={p.webClockIn !== false}
+            onChange={(e) => setP({ ...p, webClockIn: e.currentTarget.checked })}
+            aria-label="Clock in from a web browser"
+          />
         </SettingRow>
       </SettingsSection>
 
@@ -524,8 +561,10 @@ export default function SettingsPage() {
           <Tabs.Tab value="time">Time tracking</Tabs.Tab>
           <Tabs.Tab value="notify">Notifications</Tabs.Tab>
           <Tabs.Tab value="company">Company</Tabs.Tab>
+          <Tabs.Tab value="directory">Directory</Tabs.Tab>
           <Tabs.Tab value="org">Branches and units</Tabs.Tab>
           <Tabs.Tab value="security">Security</Tabs.Tab>
+          <Tabs.Tab value="summary">Summary</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="attendance" pt="lg">
           {q.data ? <AttendanceRules value={val('attendance.policy')} onSaved={reload} /> : null}
@@ -762,6 +801,20 @@ export default function SettingsPage() {
                   ],
                 },
                 {
+                  key: 'femaleRebateAll',
+                  label: 'Female rebate for all female employees',
+                  type: 'boolean',
+                  default: false,
+                  hint: 'The 10% tax rebate for every woman paid only a salary, couple filers too. Off: a woman filing as a couple gets none.',
+                },
+                {
+                  key: 'allowNegativeNet',
+                  label: 'Allow negative net salary',
+                  type: 'boolean',
+                  default: false,
+                  hint: 'On: deductions, tax and loan instalments are taken in full, even when they come to more than the pay. Off: each is cut to the pay left, so net pay is never below zero.',
+                },
+                {
                   key: 'addOnTaxRecovery',
                   label: 'Income tax on add-on pay runs',
                   type: 'select',
@@ -823,12 +876,48 @@ export default function SettingsPage() {
               onSaved={reload}
               fields={[
                 { key: 'nameEn', label: 'Company name', type: 'text' },
+                { key: 'shortName', label: 'Short name', type: 'text' },
                 { key: 'address', label: 'Address', type: 'text' },
+                { key: 'addressLine2', label: 'Address line 2', type: 'text' },
+                { key: 'city', label: 'City', type: 'text' },
+                { key: 'district', label: 'District', type: 'text' },
+                { key: 'province', label: 'Province', type: 'text' },
+                { key: 'phone', label: 'Phone', type: 'text' },
+                { key: 'email', label: 'E-mail', type: 'text' },
+                { key: 'website', label: 'Website', type: 'text' },
                 { key: 'pan', label: 'Company PAN', type: 'text', hint: 'Permanent account number from the Inland Revenue Department.' },
+                {
+                  key: 'registrationNo',
+                  label: 'Registration number',
+                  type: 'text',
+                  hint: 'Company registration number, printed on certificates.',
+                },
+                { key: 'taxOffice', label: 'Tax office', type: 'text' },
                 { key: 'ssfEmployerId', label: 'SSF employer ID', type: 'text', hint: 'Social Security Fund registration number.' },
+                {
+                  key: 'empCodePrefix',
+                  label: 'Employee code prefix',
+                  type: 'text',
+                  hint: 'Adding an employee offers this prefix followed by the next number. Leave empty to turn numbering off.',
+                },
+                { key: 'empCodeNext', label: 'Next employee number', type: 'number', min: 1, default: 1 },
+                {
+                  key: 'empCodePad',
+                  label: 'Digits in the number',
+                  type: 'number',
+                  min: 0,
+                  default: 0,
+                  hint: 'Zeros are added in front: 4 gives 0042.',
+                },
               ]}
             />
           ) : null}
+        </Tabs.Panel>
+        <Tabs.Panel value="summary" pt="lg">
+          <ConfigSummary />
+        </Tabs.Panel>
+        <Tabs.Panel value="directory" pt="lg">
+          {q.data ? <DirectorySettings value={val('people.directory')} onSaved={reload} /> : null}
         </Tabs.Panel>
         <Tabs.Panel value="security" pt="lg">
           {q.data ? <SecurityPolicySettings value={val('security.policy')} onSaved={reload} /> : null}

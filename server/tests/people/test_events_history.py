@@ -45,3 +45,18 @@ def test_a_temporary_event_has_its_end_date(world):
     assert r.status_code == 201, r.json()
     ev = next(e for e in a['hr'].get(f'/people/{w.sita_id}/career').json()['events'] if e['kind'] == 'acting')
     assert ev['endDate'] == '2099-01-01' and ev['category'] is None and ev['categoryLabel'] == 'Other'
+
+
+def test_the_history_row_carries_the_document_for_hr_only(world):
+    from tests.people.conftest import PDF, upload
+    a, s = setup(world)
+    w = world
+    file_id = upload(w.hr, 'career_event', PDF, 'order.pdf')
+    r = a['hr'].post(f'/people/{w.sita_id}/career', {'kind': 'promotion', 'effectiveDate': TODAY(), 'fileId': file_id,
+                                                     'details': {'designationId': s['designation']}})
+    assert r.status_code == 201, r.json()
+    ev = next(e for e in a['hr'].get(f'/people/{w.sita_id}/career').json()['events'] if e['kind'] == 'promotion')
+    assert ev['file']['filename'] == 'order.pdf'
+    # The person sees the event, not the HR document.
+    mine = next(e for e in a['sita'].get(f'/people/{w.sita_id}/career').json()['events'] if e['kind'] == 'promotion')
+    assert mine['file'] is None

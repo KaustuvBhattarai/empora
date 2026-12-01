@@ -9,6 +9,7 @@ import {
   MultiSelect,
   Paper,
   Select,
+  SegmentedControl,
   Skeleton,
   Stack,
   Switch,
@@ -32,6 +33,7 @@ import {
 import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
+import { holidayGroups } from '../../api/weeklyOff';
 import { ENGAGEMENT_LABEL, workforce } from '../../api/workforce';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -40,6 +42,8 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { HolidayAdjustmentsPanel } from './HolidayAdjustments';
+import { HolidayGroupsPanel } from './HolidayGroupsPanel';
+import { WeeklyOffPanel } from './WeeklyOffPanel';
 import { BsCalendarPanel } from './BsCalendarPanel';
 import { dualDate, fmtGregorian, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -65,6 +69,7 @@ const DIMENSION_LABEL = {
   worker_category: 'Worker categories',
   engagement_type: 'Engagement',
   gender: 'Gender',
+  holiday_group: 'Holiday group',
 };
 
 /** A scope value in words: a worker category by its name (`categories`: id -> name, null until the list has loaded or
@@ -122,7 +127,7 @@ const EMPLOYMENT_TYPES = [
 const OFFICIAL = new Set(['rajpatra', 'moha_notice', 'cabinet', 'province', 'local_level']);
 
 // The dimensions the edit form sets.
-const FORM_DIMENSIONS = ['district', 'province', 'employment_type', 'worker_category', 'engagement_type', 'disability'];
+const FORM_DIMENSIONS = ['district', 'province', 'employment_type', 'worker_category', 'engagement_type', 'disability', 'holiday_group'];
 const ENGAGEMENT_TYPES = Object.entries(ENGAGEMENT_LABEL).map(([value, label]) => ({ value, label }));
 
 /** The edit form's fields from a holiday row (or a new one). */
@@ -149,6 +154,8 @@ function formOf(h) {
     workerCategories: values('worker_category'),
     engagementTypes: values('engagement_type'),
     disability: values('disability').includes('true'),
+    groupId: values('holiday_group')[0] ?? null,
+    to: null,
     // Dimensions the form does not edit (another module's) are kept as they are.
     otherScope: (h?.applicability ?? []).filter((r) => !FORM_DIMENSIONS.includes(r.dimension)),
   };
@@ -180,6 +187,9 @@ function bodyOf(f) {
     countsTowardSec41: f.countsTowardSec41,
     note: f.note || null,
     applicability,
+    groupId: f.groupId ?? null,
+    // A festival of several days is entered once: the last day (new holidays only).
+    ...(!f.id && f.to && f.to > f.localDate ? { to: f.to } : {}),
   };
 }
 
@@ -470,8 +480,10 @@ function Electors({ holiday, onClose }) {
   );
 }
 
-export default function HolidaysPage() {
+function HolidayCalendarView() {
   const [showCancelled, setShowCancelled] = useState(false);
+  const groups = useQuery(() => holidayGroups.list().catch(() => null), []);
+  const groupRows = groups.data?.groups ?? [];
   const q = useQuery(() => shiftApi.holidays(showCancelled ? { includeCancelled: true } : undefined), [showCancelled]);
   const cals = useQuery(() => shiftApi.holidayCalendars(), []);
   // Worker categories (Workforce setup) a holiday can be limited to; none set up means the field is not shown.
@@ -487,8 +499,16 @@ export default function HolidaysPage() {
     .filter((h) => safeAdToBs(h.local_date)?.year === year)
     .sort((a, b) => a.local_date.localeCompare(b.local_date));
   const live = inYear.filter((h) => h.status !== 'cancelled');
-  const byMonth = new Map();
+  // The days of a festival entered once are one item ("6 days"), first day first; cancelling it cancels every day.
+  const items = [];
   for (const h of inYear) {
+    const prev =
+      h.series_id && h.status !== 'cancelled' ? items.find((x) => x.series_id === h.series_id && x.status !== 'cancelled') : null;
+    if (prev) prev.lastDate = h.local_date;
+    else items.push({ ...h, lastDate: h.local_date, rangeDays: h.status !== 'cancelled' ? h.series_days : 1 });
+  }
+  const byMonth = new Map();
+  for (const h of items) {
     const m = safeAdToBs(h.local_date).month;
     byMonth.set(m, [...(byMonth.get(m) ?? []), h]);
   }
@@ -535,8 +555,8 @@ export default function HolidaysPage() {
     if (!del) return;
     setBusy(true);
     try {
-      await shiftApi.deleteHoliday(del.id, reason.trim() || undefined);
-      toast.ok(`${del.name_en} cancelled. It stays in the record with the reason.`);
+      await shiftApi.deleteHoliday(del.id, reason.trim() || undefined, del.rangeDays > 1);
+      toast.ok(`${del.name_en}${del.rangeDays > 1 ? ` (${del.rangeDays} days)` : ''} cancelled. It stays in the record with the reason.`);
       setDel(null);
       setReason('');
       await reloadAll();
@@ -711,7 +731,16 @@ export default function HolidaysPage() {
                 const cancelled = h.status === 'cancelled';
                 // A day that is over or cancelled is drawn in the secondary colour. Not faded: faded text is hard to read.
                 const quiet = h.local_date < today || cancelled;
-                const scope = scopeText(h.applicability, categoryName);
+                const scope = [
+                  h.group?.name ? `Holiday group: ${h.group.name}` : '',
+                  scopeText(
+                    (h.applicability ?? []).filter((r) => r.dimension !== 'holiday_group'),
+                    categoryName,
+                  ),
+                ]
+                  .filter(Boolean)
+                  .join('; ');
+                const range = h.rangeDays > 1;
                 const tagged = h.status === 'provisional' || cancelled || h.gender_scope === 'female' || h.optional;
                 return (
                   <Group
@@ -720,8 +749,11 @@ export default function HolidaysPage() {
                     gap="md"
                     px="md"
                     py={10}
-                    onClick={() => (cancelled ? undefined : setEdit(formOf(h)))}
-                    style={{ cursor: cancelled ? 'default' : 'pointer', borderTop: i ? '1px solid var(--hj-line-soft)' : undefined }}
+                    onClick={() => (cancelled || range ? undefined : setEdit(formOf(h)))}
+                    style={{
+                      cursor: cancelled || range ? 'default' : 'pointer',
+                      borderTop: i ? '1px solid var(--hj-line-soft)' : undefined,
+                    }}
                   >
                     <Stack
                       gap={0}
@@ -749,7 +781,9 @@ export default function HolidaysPage() {
                           {h.name_en}
                         </Text>
                         <Text size="xs" c="dimmed">
-                          {fmtGregorian(h.local_date)}
+                          {range
+                            ? `${h.rangeDays} days, ${fmtGregorian(h.local_date)} to ${fmtGregorian(h.lastDate)}`
+                            : fmtGregorian(h.local_date)}
                           {scope ? ` · ${scope}` : ''}
                         </Text>
                         <Text size="xs" c="dimmed">
@@ -859,6 +893,24 @@ export default function HolidaysPage() {
                 { value: 'female', label: 'Women only (Teej, Jitiya)' },
               ]}
             />
+            <Select
+              label="Holiday group"
+              description="Only people placed in the group's branches that day, or named in it, get this holiday. Empty: everyone."
+              clearable
+              placeholder="Everyone"
+              data={groupRows.map((g) => ({ value: g.id, label: g.name }))}
+              value={edit.groupId}
+              onChange={(v) => setEdit({ ...edit, groupId: v })}
+            />
+            {!edit.id ? (
+              <DateField
+                label="Last day (a festival of several days)"
+                description="Leave empty for a single day. One entry gives a holiday on every day from the date to this day."
+                value={edit.to}
+                minDate={edit.localDate}
+                onChange={(d) => setEdit({ ...edit, to: d })}
+              />
+            ) : null}
             <Switch
               label="Optional holiday"
               description="A day off only for the employees who take it (they choose it, or you record it)"
@@ -1025,6 +1077,25 @@ export default function HolidaysPage() {
         onConfirm={publish}
       />
       <Electors holiday={electors} onClose={() => setElectors(null)} />
+    </Stack>
+  );
+}
+
+export default function HolidaysPage() {
+  const [view, setView] = useState('holidays');
+  return (
+    <Stack gap="lg">
+      <SegmentedControl
+        w="fit-content"
+        value={view}
+        onChange={setView}
+        data={[
+          { value: 'holidays', label: 'Holidays' },
+          { value: 'groups', label: 'Holiday groups' },
+          { value: 'weekly', label: 'Weekly off' },
+        ]}
+      />
+      {view === 'holidays' ? <HolidayCalendarView /> : view === 'groups' ? <HolidayGroupsPanel /> : <WeeklyOffPanel />}
     </Stack>
   );
 }
