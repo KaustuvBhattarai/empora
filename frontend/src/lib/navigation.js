@@ -395,6 +395,60 @@ export const SECTIONS = [
         ],
       },
       {
+        // Every document in one place: the person's own, the company's shared ones, and signing (received and sent).
+        // The pages keep their addresses (links in e-mails, onboarding tasks and tours point at them).
+        id: 'documents',
+        label: 'Documents',
+        icon: 'documents',
+        pages: [
+          {
+            path: '/me/profile/documents',
+            label: 'My documents',
+            description: 'Your documents, and letters you can ask HR for.',
+            rule: { employee: true, features: ['documents'] },
+            keywords: ['documents', 'letters', 'experience letter', 'salary certificate', 'personal documents'],
+          },
+          {
+            path: '/me/profile/documents/shared',
+            label: 'Company documents',
+            description: 'Policies and documents the company shares with you, to read and acknowledge.',
+            rule: { employee: true, features: ['documents'] },
+            keywords: ['policies', 'policy', 'handbook', 'shared documents', 'company documents', 'acknowledge'],
+          },
+          {
+            // Everyone who signs, and HR who sends: folders of documents to sign, waiting on others, drafts and done.
+            // HR opens it without an employee record (for what the company sent); others sign as employees.
+            path: '/me/profile/sign',
+            label: 'Signing',
+            title: 'Signing',
+            description: 'Documents to sign, and documents sent for signing: who has signed, and the signed copies.',
+            rule: { features: ['documents'], anyOf: [{ employee: true }, { roles: ['hr'] }] },
+            keywords: [
+              'sign',
+              'e-sign',
+              'esign',
+              'signature',
+              'contract',
+              'agreement',
+              'signed copy',
+              'signed pdf',
+              'received',
+              'sent',
+              'send for signing',
+              'to sign',
+              'action required',
+            ],
+          },
+          {
+            path: '/me/profile/signature',
+            label: 'My signature',
+            description: 'The signature you sign documents with: draw it, type it or upload a photo.',
+            rule: { employee: true },
+            keywords: ['signature', 'my signature', 'e-sign', 'initials'],
+          },
+        ],
+      },
+      {
         id: 'tasks',
         label: 'Tasks',
         icon: 'tasks',
@@ -1386,14 +1440,6 @@ export const ACCOUNT = {
           keywords: ['my details', 'address', 'contact', 'bank'],
         },
         {
-          path: '/me/profile/documents',
-          label: 'Documents & letters',
-          title: 'My documents',
-          description: 'Your documents, and letters you can ask HR for.',
-          rule: { employee: true, features: ['documents'] },
-          keywords: ['documents', 'letters', 'experience letter', 'salary certificate'],
-        },
-        {
           path: '/me/profile/security',
           label: 'Sign-in security',
           description: 'Your password, two-step sign-in and where you are signed in.',
@@ -1497,6 +1543,8 @@ export function allows(rule, ctx) {
   if (rule.group && !groupAllows(ctx.group, rule.group)) return false;
   // My team: a manager or head, or a named proxy, with an employee record.
   if (rule.team && !(ctx.employee && (hasAnyRole(ctx.roles, ['manager']) || ctx.actsFor))) return false;
+  // Either of several rules (Signing: an employee who signs, or HR who sends).
+  if (rule.anyOf && rule.anyOf.length && !rule.anyOf.some((r) => allows(r, ctx))) return false;
   return true;
 }
 

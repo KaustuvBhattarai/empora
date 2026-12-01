@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { PageLoader } from './components/feedback';
 import { RequireRole } from './auth/RequireRole';
@@ -84,6 +84,14 @@ function EmployeeRedirect() {
   return <Navigate to={`/employees/${id ?? ''}`} replace />;
 }
 
+/** The old HR signing page: Signing, in Waiting for others; its query (a copied ?doc=<id>) comes along. */
+function SigningRedirect() {
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  if (!params.has('folder')) params.set('folder', 'waiting');
+  return <Navigate to={`/me/profile/sign?${params}${hash}`} replace />;
+}
+
 /** Addresses from the earlier layout keep working. */
 const LEGACY = [
   ['/hr/dashboard', '/overview'],
@@ -164,6 +172,7 @@ export function App() {
           {/* HR menu screens Empora does not have yet (lib/rigoNav): what each will do and which plan item builds it. */}
           <Route path="/planned/:id" element={guard('/planned', <PlannedPage />)} />
           <Route path="/insights" element={guard('/insights', <InsightsPage />)} />
+          <Route path="/employees/signatures" element={<SigningRedirect />} />
           {EMPLOYEES_HUB_PATHS.map((p) => (
             <Route key={p} path={p} element={guard('/employees', <EmployeesHub />)} />
           ))}

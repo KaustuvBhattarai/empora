@@ -171,6 +171,16 @@ export const RIGO_MENU = [
                 ]
               },
               {
+                "label": "Documents for signing",
+                "to": "/me/profile/sign?folder=waiting",
+                "desc": "PDFs sent to employees to sign in Empora, who has signed, and the signed copies.",
+                "keywords": [
+                  "e-sign",
+                  "signature"
+                ],
+                "extra": true
+              },
+              {
                 "label": "KYE Additional Information",
                 "plan": "EV-20",
                 "desc": "Report of the extra information employees gave in KYE, by section and date.",

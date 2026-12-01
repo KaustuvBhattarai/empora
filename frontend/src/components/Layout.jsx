@@ -21,7 +21,7 @@ import { OfflineBanner } from './OfflineBanner';
 import { OnboardingBanner } from './OnboardingBanner';
 import { PopupNotices } from './relations/PopupNotices';
 import { SessionTimeout } from './SessionTimeout';
-import { Tour } from './tour/Tour';
+import { Tour } from './tour/Tour.jsx';
 import { UnsavedChangesPrompt } from './form';
 
 /** Dispatch this after deciding approvals, so the menu's count follows at once instead of on its next refresh. */

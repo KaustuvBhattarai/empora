@@ -102,7 +102,10 @@ const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const EventsPage = lazy(() => import('./people/EventsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
+const SharedDocumentsPage = lazy(() => import('./documents/SharedDocumentsPage'));
 const DocumentsAdminPage = lazy(() => import('./documents/DocumentsAdminPage'));
+const SigningPage = lazy(() => import('./documents/SigningPage'));
+const MySignaturePage = lazy(() => import('./documents/MySignaturePage'));
 const OnboardingPage = lazy(() => import('./lifecycle/OnboardingPage'));
 const ExitsPage = lazy(() => import('./lifecycle/ExitsPage'));
 const MyClaimsPage = lazy(() => import('./expenses/MyClaimsPage'));
@@ -288,6 +291,9 @@ export function ProfileHub() {
       pages={[
         { path: '/me/profile', element: <ProfilePage /> },
         { path: '/me/profile/documents', element: <MyDocumentsPage /> },
+        { path: '/me/profile/documents/shared', element: <SharedDocumentsPage /> },
+        { path: '/me/profile/sign', element: <SigningPage /> },
+        { path: '/me/profile/signature', element: <MySignaturePage /> },
         { path: '/me/profile/security', element: <SecurityPage /> },
         { path: '/me/profile/appearance', element: <AppearancePage /> },
         { path: '/me/profile/conduct', element: <MyConductPage /> },
