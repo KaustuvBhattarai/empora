@@ -766,9 +766,9 @@ def setup(user: AuthUser) -> dict:
         'placeholders': [{'key': p['key'], 'label': p['label'], 'group': group_of.get(p['key'], 'letter'),
                           'type': {'bs': 'bs_date', 'ad': 'date'}.get(DATE_DETAILS.get(p['key']), 'text')}
                          for p in PLACEHOLDERS]
-                        + [{'key': LOGO_KEY, 'label': 'Company logo', 'group': 'company'}]
-                        + [{'key': f"{CUSTOM_PREFIX}{c['key']}", 'label': c.get('label') or c['key'], 'group': 'custom'}
-                           for c in custom],
+                        + [{'key': LOGO_KEY, 'label': 'Company logo', 'group': 'company', 'type': 'image'}]
+                        + [{'key': f"{CUSTOM_PREFIX}{c['key']}", 'label': c.get('label') or c['key'], 'group': 'custom',
+                            'type': 'text'} for c in custom],
         'places': [{'key': f'{k}.{w}', 'kind': PLACE_KINDS[k], 'who': w,
                     'label': f"{PLACE_LABEL[PLACE_KINDS[k]]} ({'company' if w == 'company' else 'recipient'})"}
                    for w in PLACE_WHO for k in PLACE_KINDS if f'{k}.{w}' in PLACES],
