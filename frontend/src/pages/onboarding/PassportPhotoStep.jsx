@@ -214,12 +214,8 @@ export function PassportPhotoStep({ s, onChanged, onBack, onNext }) {
             Use this photo
           </Button>
         ) : (
-          <Button
-            rightSection={<IconArrowRight size={16} stroke={1.6} />}
-            variant={item?.state === 'missing' ? 'default' : 'filled'}
-            onClick={onNext}
-          >
-            {item?.state === 'missing' ? 'Skip for now' : 'Continue'}
+          <Button rightSection={<IconArrowRight size={16} stroke={1.6} />} disabled={item?.state === 'missing'} onClick={onNext}>
+            Continue
           </Button>
         )}
       </Group>

@@ -207,6 +207,8 @@ ONBOARDING_ROUTES = frozenset({
     'api/v1/people/me/avatar', 'api/v1/people/<str:id>/avatar', 'api/v1/people/<str:id>/profile',
     'api/v1/people/me/change-requests',
     'api/v1/shifts/bs-calendar', 'api/v1/settings/features',
+    # Nepal's provinces, districts and local bodies: the address and ID steps pick from them.
+    'api/v1/reference/nepal-divisions',
 })
 ONBOARDING_PREFIX = 'api/v1/people/me/onboarding'
 

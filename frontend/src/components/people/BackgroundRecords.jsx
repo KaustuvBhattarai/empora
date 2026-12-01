@@ -100,7 +100,7 @@ function Fields({ section, x, up, employeeId }) {
   switch (section) {
     case 'references':
       return (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           {t('name', 'Person name', { required: true })}
           {t('organisation', 'Organisation')}
           {t('jobTitle', 'Job title')}
@@ -110,7 +110,7 @@ function Fields({ section, x, up, employeeId }) {
       );
     case 'seminars':
       return (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           {t('organiser', 'Organiser', { required: true })}
           {country}
           {t('place', 'Place')}
@@ -125,7 +125,7 @@ function Fields({ section, x, up, employeeId }) {
       );
     case 'publications':
       return (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           <Select label="Publication type" data={PUBLICATION_TYPES} value={x.type ?? null} onChange={(v) => up('type', v)} />
           {t('name', 'Publication name', { required: true })}
           {t('publisher', 'Publisher')}
@@ -135,7 +135,7 @@ function Fields({ section, x, up, employeeId }) {
       );
     case 'activities':
       return (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           {t('name', 'Activity name', { required: true })}
           <Select label="Skill level" clearable data={SKILL_LEVELS} value={x.level ?? null} onChange={(v) => up('level', v)} />
           <Textarea label="Note" autosize minRows={1} value={x.note ?? ''} onChange={(e) => up('note', e.currentTarget.value)} />
@@ -143,7 +143,7 @@ function Fields({ section, x, up, employeeId }) {
       );
     case 'awards':
       return (
-        <SimpleGrid cols={2} spacing="xs">
+        <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs">
           {t('name', 'Award name', { required: true })}
           {t('givenBy', 'Award given by')}
           <Select label="Month" clearable data={MONTHS} value={x.month ? String(x.month) : null} onChange={(v) => up('month', num(v))} />

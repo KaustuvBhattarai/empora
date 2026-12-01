@@ -17,7 +17,11 @@ API = '/api/v1/auth/users'
 # SELECT id, employee_id, email, name, roles, status, last_login_at, created_at, two_factor (+ membership, group support,
 # and can_reset_password for the reset action, docs/security/remediation/account-recovery.md)
 LIST_KEYS = {'id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_login_at', 'created_at', 'two_factor', 'membership',
-             'can_reset_password'}
+             'can_reset_password',
+             # Account provisioning (AD-7): invitation state, password age and the employee's code, branch and phone.
+             'password_changed_at', 'invited_at', 'can_invite', 'emp_code', 'branch_id', 'branch', 'phone',
+             # Custom roles held in this company (AD-10).
+             'custom_roles'}
 # toUser(): the AuthUser shape
 AUTH_USER_KEYS = {'id', 'companyId', 'employeeId', 'email', 'name', 'roles', 'mustChangePassword', 'twoFactorEnabled',
                   'mustSetUpTwoFactor', 'actsFor', 'mustSeeTour', 'mustCompleteOnboarding'}

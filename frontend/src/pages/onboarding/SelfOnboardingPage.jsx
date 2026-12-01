@@ -19,19 +19,32 @@ import {
   ITEM_STATE,
   itemsOf,
   keepSteps,
+  missingMessage,
   neededFields,
   pickNeeded,
   pickOther,
   progress,
   resumeAt,
   STEPS,
+  stillMissing,
 } from './onboardingSteps';
 import { PassportPhotoStep } from './PassportPhotoStep';
 
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
-/** A step's error in words: the form's field messages, or the server's sentence ("This PAN is already used ..."). */
-const stepError = (e) => (e?.issues?.length ? e.issues.map((i) => sentence(i.message)).join(' ') : loadError(e));
+/**
+ * A step's error in words: the form's field messages (a missing value is "Name is required.", named from the end of
+ * the field's path, once however many rows lack it), or the server's sentence ("This PAN is already used ...").
+ */
+const FIELD_WORDS = { name: 'Name', relation: 'Relation', phone: 'Phone', institution: 'Institution', district: 'District' };
+function issueText(i) {
+  const last = String(i.path ?? '')
+    .split('.')
+    .pop();
+  const field = FIELD_WORDS[last] ?? (last ? last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()) : '');
+  return /^expected a value/i.test(i.message ?? '') && field ? `${field} is required.` : sentence(i.message);
+}
+const stepError = (e) => (e?.issues?.length ? [...new Set(e.issues.map(issueText))].join(' ') : loadError(e));
 
 /** What a section's form starts from: the profile, then what this onboarding saved (secret numbers stay blank). */
 function startValue(section, s) {
@@ -81,10 +94,11 @@ function StepButtons({ onBack, onNext, busy, nextLabel = 'Save and continue', di
 }
 
 /** A step of details: the profile form for each of its sections, saved to the onboarding draft. */
-function FieldStep({ step, s, onSaved, onBack }) {
+function FieldStep({ step, s, kept, onKeep, onSaved, onChanged, onBack }) {
   const waiting = step.sections.filter((sec) => s.pendingSections.includes(sec));
   const sections = step.sections.filter((sec) => !waiting.includes(sec));
-  const [values, setValues] = useState(() => Object.fromEntries(sections.map((sec) => [sec, startValue(sec, s)])));
+  // What was typed and not saved is kept by the page, so going Back and forward again does not lose it.
+  const [values, setValues] = useState(() => kept ?? Object.fromEntries(sections.map((sec) => [sec, startValue(sec, s)])));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);
@@ -93,7 +107,18 @@ function FieldStep({ step, s, onSaved, onBack }) {
   const first = sections.filter((sec) => need[sec]);
   const other = sections.filter((sec) => need[sec] !== true);
   const form = (sec, pick) => (
-    <SectionForm section={sec} value={values[sec]} masked={masked} pick={pick} onChange={(v) => setValues((x) => ({ ...x, [sec]: v }))} />
+    <SectionForm
+      section={sec}
+      value={values[sec]}
+      masked={masked}
+      pick={pick}
+      onChange={(v) => {
+        const next = { ...values, [sec]: v };
+        setValues(next);
+        onKeep(next);
+        setError(null);
+      }}
+    />
   );
   const titled = (list, sec) =>
     list.length > 1 ? <Divider my="xs" label={sec === 'emergency' ? 'Emergency contact' : 'Contact'} labelPosition="left" /> : null;
@@ -103,7 +128,12 @@ function FieldStep({ step, s, onSaved, onBack }) {
     try {
       let next = s;
       for (const sec of sections) next = await api.saveStep(sec, toPayload(sec, values[sec]));
-      onSaved(next);
+      // What was typed is kept in the draft either way; the next step opens only when nothing required is missing.
+      const left = stillMissing(step.key, next.items);
+      if (left.length) {
+        onChanged(next);
+        setError(missingMessage(left));
+      } else onSaved(next);
     } catch (e) {
       setError(stepError(e));
     } finally {
@@ -259,6 +289,7 @@ export default function SelfOnboardingPage() {
   const q = useQuery(() => api.mine(), []);
   const [shown, setShown] = useState(null);
   const [at, setAt] = useState(-1);
+  const [typed, setTyped] = useState({});
   const [busy, setBusy] = useState(false);
   const s = q.data;
   useEffect(() => {
@@ -310,19 +341,21 @@ export default function SelfOnboardingPage() {
     const back = () => setAt((i) => i - 1);
     body = (
       <Stack gap="lg">
+        {/* Numbered dots only: the step's name is the heading below, so the bar fits the card at any width and with
+            any number of steps. Each dot keeps its name for screen readers and as a hover hint. */}
         <Stepper
           active={at}
           onStepClick={(i) => i < at && setAt(i)}
           size="xs"
-          iconSize={phone ? 24 : 26}
+          iconSize={phone ? 22 : 26}
           allowNextStepsSelect={false}
           wrap={false}
-          styles={phone ? { separator: { marginInline: 4 } } : undefined}
+          styles={{ separator: { marginInline: phone ? 2 : 8, minWidth: phone ? 2 : 8 } }}
         >
           {steps.map((st) => (
-            <Stepper.Step key={st.key} label={phone ? undefined : st.title} aria-label={st.title} />
+            <Stepper.Step key={st.key} aria-label={st.title} title={st.title} />
           ))}
-          <Stepper.Step label={phone ? undefined : 'Review'} aria-label="Review" icon={<IconCheck size={14} />} />
+          <Stepper.Step aria-label="Review" title="Review and submit" icon={<IconCheck size={14} />} />
         </Stepper>
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
@@ -333,13 +366,28 @@ export default function SelfOnboardingPage() {
           </Title>
         </Stack>
         {!step ? (
-          <Review s={s} steps={steps} onBack={back} onSubmit={() => void submit()} busy={busy} />
+          <Review
+            s={s}
+            steps={STEPS.filter((x) => itemsOf(x.key, s.items).length)}
+            onBack={back}
+            onSubmit={() => void submit()}
+            busy={busy}
+          />
         ) : step.key === 'documents' ? (
           <DocumentsStep s={s} onChanged={(next) => q.setData(next)} onBack={back} onNext={() => setAt((i) => i + 1)} />
         ) : step.key === 'photo' ? (
           <PassportPhotoStep s={s} onChanged={(next) => q.setData(next)} onBack={back} onNext={() => setAt((i) => i + 1)} />
         ) : (
-          <FieldStep key={step.key} step={step} s={s} onSaved={saved} onBack={back} />
+          <FieldStep
+            key={step.key}
+            step={step}
+            s={s}
+            kept={typed[step.key]}
+            onKeep={(v) => setTyped((t) => ({ ...t, [step.key]: v }))}
+            onSaved={saved}
+            onChanged={(next) => q.setData(next)}
+            onBack={back}
+          />
         )}
       </Stack>
     );
