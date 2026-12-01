@@ -1089,8 +1089,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Leave Adjustment",
-                "to": "/leave/balances",
-                "desc": "Add or remove leave days for an employee.",
+                "to": "/leave/balances?view=month-end",
+                "desc": "Set closing leave balances as of a month end, one by one or from a file.",
                 "keywords": [
                   "adjust leave"
                 ]
@@ -1153,7 +1153,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Sandwich Leave Exception Handling",
-                "plan": "LV-1",
+                "to": "/leave/sandwich-exceptions",
                 "desc": "Dates on which the sandwich and clubbing rules are skipped.",
                 "keywords": [
                   "sandwich"

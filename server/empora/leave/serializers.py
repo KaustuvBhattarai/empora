@@ -277,3 +277,71 @@ class TeamCalendarQueryIn(serializers.Serializer):
         fields = super().get_fields()
         fields['from'] = IsoDateField()
         return fields
+
+
+# ---------------------------------------------------------------- sandwich exceptions (LV-1)
+
+class SandwichExceptionQueryIn(serializers.Serializer):
+    """GET /leave/sandwich-exceptions: exceptions overlapping [from, to]; with employeeId, theirs and everyone's."""
+    to = IsoDateField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)
+        return fields
+
+
+class SandwichExceptionIn(serializers.Serializer):
+    """POST /leave/sandwich-exceptions: for one employee, or for everyone when employeeId is left out or null."""
+    employeeId = serializers.UUIDField(required=False, allow_null=True)
+    to = IsoDateField()
+    note = _text(500, min_length=1)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField()
+        return fields
+
+
+# ---------------------------------------------------------------- year-end encashment lines (LV-3)
+
+ENCASHMENT_STATUSES = ('pending', 'paid', 'cancelled', 'all')
+
+
+class EncashmentQueryIn(serializers.Serializer):
+    """GET /leave/encashments: the year-end encashment lines (default: pending)."""
+    status = serializers.ChoiceField(ENCASHMENT_STATUSES, required=False)
+    leaveTypeId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+
+
+class EncashmentCancelIn(serializers.Serializer):
+    """POST /leave/encashments/<id>/cancel: the days go back to the balance."""
+    reason = _text(500, min_length=3)
+
+
+# ---------------------------------------------------------------- month-end balances (LV-6)
+
+class MonthEndQueryIn(serializers.Serializer):
+    """GET /leave/adjustments: Rigo's Leave Adjustment grid for one type and one ended BS month."""
+    typeId = serializers.UUIDField()
+    bsYear = serializers.IntegerField(min_value=2000, max_value=2200)
+    bsMonth = serializers.IntegerField(min_value=1, max_value=12)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
+
+
+class MonthEndRowIn(serializers.Serializer):
+    employeeId = serializers.UUIDField()
+    newEom = NumberField(min_value=-9999, max_value=9999)
+
+
+class MonthEndSetIn(serializers.Serializer):
+    """POST /leave/adjustments: the new closing balance (New EoM) of each listed employee, dated the month end."""
+    typeId = serializers.UUIDField()
+    bsYear = serializers.IntegerField(min_value=2000, max_value=2200)
+    bsMonth = serializers.IntegerField(min_value=1, max_value=12)
+    reason = _text(500, min_length=3)
+    rows = serializers.ListField(child=MonthEndRowIn(), min_length=1, max_length=5000)

@@ -6,13 +6,22 @@ The leave year comes from `leave.policy.leaveYear`: 'fiscal' (default; 1 Shrawan
 'anniversary' (each employee's year runs from the BS date they joined; someone without a joining date follows the
 fiscal year). Labour Act Sec 50 (the leave year) was not retrieved, so this stays a company setting (plan §8, gap G-2).
 
-At the end of an employee's leave year each balance type is closed with ledger rows (plan §5: a double-entry ledger):
+At the end of an employee's leave year each positive balance is closed with ledger rows (plan §5: a double-entry
+ledger), as RigoHR's unused-leave rule does at HKU (LV-3; the caps are the type's, leave/encashment.py):
 
-- a type that does not carry forward (`carry_forward` off) lapses: its positive balance expires on the last day;
-- a type that carries forward moves the balance into the new year as a carry_forward pair (out on the last day, in on
-  the first day of the next), at most `max_balance` (Sec 43: home leave 90, Sec 44: sick 45); the excess lapses and HR
-  is told when the type is encashable (Sec 49(3)). With `expiry_days`, the carried days lapse that many days into the
-  new year unless they are used first: leave taken in the new year uses carried days first.
+- carried forward: up to the carry-forward cap (`carry_forward_cap`, else `max_balance`; nothing when the type does
+  not carry forward), as a carry_forward pair (out on the last day, in on the first day of the next). With
+  `expiry_days`, the carried days lapse that many days into the new year unless they are used first;
+- encashed: an encashable type pays out up to its year-end cap (`year_end_encash_cap`; 0 never pays at year end), in
+  the type's order (`year_end_order`: carry forward first, as at HKU, or encash first). The days leave the ledger on
+  the last day and wait as a pending line (leave_encashment) until HR includes them in a pay run, which pays Leave
+  Encashment = days × basic ÷ the company's divisor and marks them paid at lock (leave/encashment_lines.py);
+- lapsed: the rest expires on the last day.
+
+HKU: Annual leave 100 days at Ashadh end with CF 90 and encash 20, carry first: 90 carried, 10 encashed, 0 lapsed.
+A balance above the caps during the year is kept until the year end (the monthly accrual no longer expires it). An
+overdrawn (negative) balance is not touched: it simply runs on into the new year. Someone whose exit date falls on or
+before the year end is left out: their leave is settled on leaving (the separation cap, payroll/settlement.py).
 
 Event leave (maternity, mourning: paid days per event, not a balance) and substitute leave (its own 21-day expiry,
 Sec 42) are left alone. Each posting's note names the employee, type and year end, so applying twice posts nothing
@@ -21,6 +30,7 @@ the second time; leave dated in a closed year that is approved after the job ran
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, Sum
@@ -30,10 +40,11 @@ from engines.bs_calendar import BsDate, ad_to_bs, bs_to_ad, days_in_bs_month, fi
 from empora.core.audit import audit
 from empora.core.settings_store import get_setting
 from empora.core.users import user_ids_with_role
-from empora.db.models import Employee, LeaveLedger, LeaveType
+from empora.db.models import Employee, LeaveEncashment, LeaveLedger, LeaveType
 from empora.notifications.service import notify
 
-from .service import Reason, dec, iso, num, round2
+from .encashment import CAP_FIELDS, caps, year_end_days
+from .service import Reason, dec, iso, num, out, round2
 
 __all__ = ['leave_year_mode', 'year_end_of', 'preview_year_end', 'apply_year_end', 'expire_carried_leave']
 
@@ -68,6 +79,12 @@ def year_end_of(mode: str, join_date, as_of: date) -> date | None:
     return end
 
 
+ZERO = Decimal(0)
+THOUSANDTH = Decimal('0.001')
+#: Suffixes of a year end's postings; without one, the posting is a lapse within the caps.
+SUFFIXES = (':out', ':in', ':cap', ':encash')
+
+
 def _key(employee_id, type_id, end: date) -> str:
     return f'year_end:{employee_id}:{type_id}:{end.isoformat()}'
 
@@ -75,7 +92,26 @@ def _key(employee_id, type_id, end: date) -> str:
 def _types(company_id: str) -> list[dict]:
     return list(LeaveType.objects.for_company(company_id).filter(active=True, event_days__isnull=True).exclude(code=SUBSTITUTE)
                 .order_by('sort_order', 'code')
-                .values('id', 'code', 'name_en', 'gender_scope', 'carry_forward', 'max_balance', 'expiry_days', 'encashable'))
+                .values('id', 'code', 'name_en', 'gender_scope', 'expiry_days', *CAP_FIELDS))
+
+
+def split_balance(balance, t: dict) -> tuple[Decimal, Decimal, Decimal]:
+    """(carried, encashed, lapsed) of a balance at the year end, by the type's caps and order (leave/encashment.py).
+    Nothing is split from a balance of zero or less."""
+    b = Decimal(str(balance)).quantize(THOUSANDTH)
+    if b <= 0:
+        return ZERO, ZERO, ZERO
+    c = caps(t)
+    paid = year_end_days(b, c) or ZERO
+
+    def upto(n: Decimal, cap: Decimal | None) -> Decimal:
+        return n if cap is None else max(ZERO, min(n, cap))
+
+    room = b - paid if c['order'] == 'encash_first' else b
+    carried = upto(room, c['carryCap']) if c['carryForward'] else ZERO
+    if c['order'] != 'encash_first':
+        paid = min(paid, b - carried)
+    return carried, paid, b - carried - paid
 
 
 def _plan_rows(company_id: str, as_of: date, employee_id: str | None = None) -> tuple[str, list[dict]]:
@@ -84,18 +120,21 @@ def _plan_rows(company_id: str, as_of: date, employee_id: str | None = None) -> 
     emps = Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)
     if employee_id:
         emps = emps.filter(pk=employee_id)
-    emps = list(emps.order_by('emp_code', 'id').values('id', 'emp_code', 'name_en', 'gender', 'join_date'))
+    emps = list(emps.order_by('emp_code', 'id').values('id', 'emp_code', 'name_en', 'gender', 'join_date', 'exit_date'))
     if not types or not emps:
         return mode, []
     ends = {str(e['id']): year_end_of(mode, e['join_date'], as_of) for e in emps}
-    done = {n.rsplit(':', 1)[0] if n.endswith((':out', ':in', ':cap')) else n
+    done = {n.rsplit(':', 1)[0] if n.endswith(SUFFIXES) else n
             for n in LeaveLedger.objects.filter(employee_id__in=list(ends), note__startswith='year_end:')
             .values_list('note', flat=True)}
+    lines = {(str(e), str(t), y): st for e, t, y, st in LeaveEncashment.objects.for_company(company_id)
+             .filter(employee_id__in=list(ends)).values_list('employee_id', 'leave_type_id', 'year_end', 'status')}
     rows = []
     for e in emps:
         eid = str(e['id'])
         end = ends[eid]
-        if end is None:
+        # The first leave year has not ended; or the person leaves by the year end (settled on leaving).
+        if end is None or (e['exit_date'] and e['exit_date'] <= end):
             continue
         # The balance on the last day, before this year end's own postings (so an applied row still shows).
         sums = dict(LeaveLedger.objects.filter(employee_id=eid, effective_date__lte=end)
@@ -104,29 +143,49 @@ def _plan_rows(company_id: str, as_of: date, employee_id: str | None = None) -> 
         for t in types:
             if t['gender_scope'] not in (LeaveType.GenderScope.ALL, e['gender']):
                 continue
-            balance = round2(num(sums.get(t['id'])))
+            balance = Decimal(sums.get(t['id']) or 0).quantize(THOUSANDTH)
             if balance <= 0:
                 continue
-            cap = None if t['max_balance'] is None else num(t['max_balance'])
-            carried = 0.0
-            if t['carry_forward']:
-                carried = balance if cap is None else min(balance, cap)
-            lapsed = round2(balance - carried)
-            expires = (end + timedelta(days=1 + t['expiry_days'])) if t['carry_forward'] and t['expiry_days'] else None
+            carried, encashed, lapsed = split_balance(balance, t)
+            expires = (end + timedelta(days=1 + t['expiry_days'])) if carried > 0 and t['expiry_days'] else None
+            c = caps(t)
             rows.append({'employeeId': eid, 'empCode': e['emp_code'], 'nameEn': e['name_en'], 'leaveTypeId': str(t['id']),
                          'code': t['code'], 'typeName': t['name_en'], 'yearEnd': end.isoformat(),
-                         'balance': balance, 'carried': round2(carried), 'lapsed': lapsed,
+                         'balance': _n(balance), 'carried': _n(carried), 'encashed': _n(encashed), 'lapsed': _n(lapsed),
                          'carriedExpiresOn': expires.isoformat() if expires else None,
-                         'encashable': t['encashable'], 'overCap': bool(t['carry_forward'] and lapsed > 0),
+                         'encashable': t['encashable'], 'carryCap': _cap(c['carryCap'] if c['carryForward'] else ZERO),
+                         'encashCap': _cap(c['yearEndCap']) if year_end_days(1, c) is not None else 0,
+                         'order': c['order'], 'overCap': bool(lapsed > 0 and (t['carry_forward'] or t['encashable'])),
+                         'encashmentStatus': lines.get((eid, str(t['id']), end)),
                          'applied': _key(eid, t['id'], end) in done})
     return mode, rows
 
 
+def _n(x: Decimal):
+    return out(float(x))
+
+
+def _cap(x: Decimal | None):
+    return None if x is None else _n(x)
+
+
 def _summary(mode: str, rows: list[dict]) -> dict:
     todo = [r for r in rows if not r['applied']]
+
+    def total(k: str):
+        return _n(sum((Decimal(str(r[k])) for r in todo), ZERO))
+    by_type: dict[str, dict] = {}
+    for r in todo:
+        x = by_type.setdefault(r['leaveTypeId'], {'leaveTypeId': r['leaveTypeId'], 'code': r['code'], 'typeName': r['typeName'],
+                                                  'employees': 0, 'balance': ZERO, 'carried': ZERO, 'encashed': ZERO,
+                                                  'lapsed': ZERO})
+        x['employees'] += 1
+        for k in ('balance', 'carried', 'encashed', 'lapsed'):
+            x[k] += Decimal(str(r[k]))
     return {'mode': mode, 'employees': len({r['employeeId'] for r in todo}),
-            'carriedDays': round2(sum(r['carried'] for r in todo)), 'lapsedDays': round2(sum(r['lapsed'] for r in todo)),
-            'pending': len(todo), 'applied': len(rows) - len(todo)}
+            'carriedDays': total('carried'), 'encashedDays': total('encashed'), 'lapsedDays': total('lapsed'),
+            'pending': len(todo), 'applied': len(rows) - len(todo),
+            'byType': [{**x, **{k: _n(x[k]) for k in ('balance', 'carried', 'encashed', 'lapsed')}} for x in by_type.values()]}
 
 
 def preview_year_end(company_id: str, as_of: date) -> dict:
@@ -142,6 +201,14 @@ def _post(row: dict, posted_by: str | None) -> int:
     common = {'employee_id': row['employeeId'], 'leave_type_id': row['leaveTypeId'], 'ref_type': 'year_end',
               'posted_by_id': posted_by}
     n = 0
+    if row['encashed'] > 0:
+        # Paid out: off the balance on the last day, and waiting for a pay run as a pending line (LV-3).
+        led = LeaveLedger.objects.create(**common, effective_date=end, delta_days=dec(-row['encashed']),
+                                         reason=Reason.ENCASHMENT, note=f'{key}:encash')
+        LeaveEncashment.objects.create(company_id=row['companyId'], employee_id=row['employeeId'],
+                                       leave_type_id=row['leaveTypeId'], year_end=end, balance=dec(row['balance']),
+                                       days=dec(row['encashed']), ledger=led, created_by_id=posted_by)
+        n += 1
     if row['carried'] > 0:
         LeaveLedger.objects.create(**common, effective_date=end, delta_days=dec(-row['carried']),
                                    reason=Reason.CARRY_FORWARD, note=f'{key}:out')
@@ -173,21 +240,22 @@ def apply_year_end(company_id: str, as_of: date, *, actor_id: str | None = None,
             for r in fresh:
                 if r['applied']:
                     continue
-                postings += _post(r, actor_id)
+                postings += _post({**r, 'companyId': str(company_id)}, actor_id)
                 done.append(r)
     expired = expire_carried_leave(company_id, as_of)
     summary = _summary(mode, done)
     summary['expiredCarried'] = expired
     audit('year_end', 'leave_ledger', actor_id=actor_id, row_id=str(company_id),
           after={'asOf': as_of.isoformat(), 'mode': mode, 'postings': postings, 'employees': summary['employees'],
-                 'carriedDays': summary['carriedDays'], 'lapsedDays': summary['lapsedDays'], 'expiredCarried': expired})
+                 'carriedDays': summary['carriedDays'], 'encashedDays': summary['encashedDays'],
+                 'lapsedDays': summary['lapsedDays'], 'expiredCarried': expired})
     for r in done:
         if r['overCap'] and r['encashable']:
             for user_id in user_ids_with_role(company_id, 'hr'):
                 notify(company_id=company_id, user_id=user_id, employee_id=r['employeeId'], template='leave.cap_exceeded',
-                       title='Leave balance above cap at year end',
-                       body=f"{r['typeName']}: {r['lapsed']} day(s) above the cap lapsed at the year end of {r['empCode']}; "
-                            'the excess should be paid out (Sec 49(3)).',
+                       title='Leave balance above the limits at year end',
+                       body=f"{r['typeName']}: {r['lapsed']} day(s) above the carry-forward and pay-out limits lapsed at the "
+                            f"year end of {r['empCode']}.",
                        payload={'leaveTypeId': r['leaveTypeId'], 'excess': r['lapsed']})
     return {'asOf': as_of.isoformat(), 'summary': summary, 'postings': postings, 'rows': done}
 

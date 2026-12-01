@@ -22,4 +22,10 @@ urlpatterns = [
     path('api/v1/leave/adjust', api.AdjustView.as_view(), name='api_adjust'),
     path('api/v1/leave/ledger', api.LedgerView.as_view(), name='api_ledger'),
     path('api/v1/leave/team-calendar', api.TeamCalendarView.as_view(), name='api_team_calendar'),
+    path('api/v1/leave/sandwich-exceptions', api.SandwichExceptionsView.as_view(), name='api_sandwich_exceptions'),
+    path('api/v1/leave/sandwich-exceptions/<str:id>', api.SandwichExceptionView.as_view(), name='api_sandwich_exception'),
+    path('api/v1/leave/encashments', api.EncashmentsView.as_view(), name='api_encashments'),
+    path('api/v1/leave/encashments/<str:id>/cancel', api.EncashmentCancelView.as_view(), name='api_encashment_cancel'),
+    path('api/v1/leave/adjustments', api.MonthEndView.as_view(), name='api_month_end'),
+    path('api/v1/leave/adjustments/import', api.BalanceImportView.as_view(), name='api_balance_import'),
 ]

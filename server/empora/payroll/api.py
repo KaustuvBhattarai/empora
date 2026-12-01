@@ -395,6 +395,18 @@ def run_preflight(request, id):
     return Response(services.run_preflight(request.user, id))
 
 
+@extend_schema(request=dict, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_leave_encashment(request, id):
+    """Year-end leave encashment in a regular run (LV-3): GET what waits, POST {include} to pay it in this run."""
+    from empora.leave import encashment_lines
+    if request.method == 'POST':
+        return Response(encashment_lines.set_included(request.user, id, request.data))
+    return Response(encashment_lines.run_view(request.user, id))
+
+
 @extend_schema(request=None, responses=dict)
 @api_view(['POST'])
 @authentication_classes(AUTH)

@@ -395,7 +395,8 @@ function EncashedReport({ ctx }) {
         <DownloadButton disabled={!query} onClick={() => compliance.leaveEncashmentsCsv(query)} />
       </Group>
       <Text size="sm" c="dimmed">
-        Leave paid out by locked final settlements, per leave type. The amounts add up to each payslip's leave encashment line.
+        Leave paid out by locked final settlements and by locked runs that paid the leave year-end, per leave type. The amounts add up to
+        each payslip's leave encashment line.
       </Text>
       {q.error ? <Failed error={q.error} /> : <ReportTable result={q.data} empty="No leave encashed in this period" />}
     </Stack>

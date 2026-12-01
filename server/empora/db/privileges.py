@@ -48,6 +48,9 @@ NARROWER: dict[str, frozenset[str]] = {
     'flexi_settlement': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     # Where each audit row was written from (AD-8, the change log): added with its audit row, never changed or removed.
     'audit_context': frozenset({'SELECT', 'INSERT'}),
+    # Year-end leave encashment lines (LV-3): claimed and paid by pay runs, or cancelled with a reason by a status
+    # change, never removed (the ledger rows and payslips they paid point at them).
+    'leave_encashment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -194,6 +197,8 @@ FULL: frozenset[str] = frozenset({
     'company_role', 'company_role_member',
     # Job architecture (AD-11): job families and the levels a job title is open to, edited by HR.
     'job_family', 'designation_level',
+    # Sandwich leave exception dates (LV-1): HR adds them and removes one entered by mistake, as in Rigo.
+    'leave_sandwich_exception',
 })
 
 

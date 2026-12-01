@@ -58,6 +58,7 @@ import { paidReference } from '../../lib/payrollReports';
 import { AddOnCard } from '../../components/pay/AddOnCard';
 import { inputValueText, unitsOk, unitsSource, unitsWord } from '../../components/pay/rateHeads';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
+import { YearEndEncashmentCard } from '../../components/pay/YearEndEncashmentCard';
 import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
 import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
@@ -644,6 +645,7 @@ export default function RunWizardPage() {
           >
             One-time inputs
           </SectionTitle>
+          <YearEndEncashmentCard run={run} open={inputsOpen} onChanged={q.reload} />
           <DeemedImport
             runId={id}
             opened={deemedOpen}
