@@ -31,7 +31,7 @@ from empora.core.validation import parse_uuid
 from empora.db.models import CompanyWeeklyOff, Employee, EmployeeAssignment, EmployeeWeeklyOff
 
 from .service import enqueue_recompute
-from .weekly_off import WeeklyOffSchedule
+from .weekly_off import HALVES, WeeklyOffSchedule, half_map
 
 SEED_FROM = date(2000, 1, 1)
 DAY_NAMES = ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')
@@ -56,6 +56,29 @@ def _days(v) -> list[int]:
     return sorted(out)
 
 
+def _half_days(v, days: list[int]) -> dict[str, str]:
+    """Half-day weekdays from {weekday: 'first' | 'second'} (Rigo's half day off): a weekday is either a full day off or a
+    half day off, never both. Stored with string keys."""
+    if v in (None, {}, []):
+        return {}
+    if not isinstance(v, dict):
+        raise BadRequestError("halfDays must be an object like {'6': 'first'}")
+    out = {}
+    for k, half in v.items():
+        try:
+            wd = int(k)
+        except (TypeError, ValueError):
+            raise BadRequestError('halfDays weekdays must be 0 (Sunday) to 6 (Saturday)') from None
+        if not 0 <= wd <= 6:
+            raise BadRequestError('halfDays weekdays must be 0 (Sunday) to 6 (Saturday)')
+        if half not in HALVES:
+            raise BadRequestError("a half day off is the 'first' or the 'second' half")
+        if wd in days:
+            raise BadRequestError(f'{DAY_NAMES[wd]} is already a full day off; it cannot also be a half day off')
+        out[str(wd)] = half
+    return out
+
+
 def _date(v, what='effectiveFrom') -> date:
     try:
         return date.fromisoformat(str(v)[:10])
@@ -63,8 +86,10 @@ def _date(v, what='effectiveFrom') -> date:
         raise BadRequestError(f'{what} must be a date (YYYY-MM-DD)') from None
 
 
-def day_names(days) -> str:
-    return ', '.join(DAY_NAMES[d] for d in days) if days else 'None'
+def day_names(days, half_days=None) -> str:
+    names = [DAY_NAMES[d] for d in days]
+    names += [f"{DAY_NAMES[d]} ({h} half)" for d, h in sorted(half_map(half_days).items())]
+    return ', '.join(names) if names else 'None'
 
 
 def parse_day_names(text: str) -> list[int]:
@@ -113,11 +138,11 @@ def _today() -> date:
 def _sync_and_recompute(company_id: str, employee_ids, since: date, reason: str) -> int:
     """Set each person's record weekdays to what is in force today and recompute their days from `since` to today."""
     today = _today()
-    cr = list(CompanyWeeklyOff.objects.for_company(company_id).values_list('effective_from', 'days'))
+    cr = list(CompanyWeeklyOff.objects.for_company(company_id).values_list('effective_from', 'days', 'half_days'))
     own: dict[str, list] = {}
-    for eid, frm, days in (EmployeeWeeklyOff.objects.for_company(company_id).filter(employee_id__in=list(employee_ids))
-                           .values_list('employee_id', 'effective_from', 'days')):
-        own.setdefault(str(eid), []).append((frm, days))
+    for eid, frm, days, half in (EmployeeWeeklyOff.objects.for_company(company_id).filter(employee_id__in=list(employee_ids))
+                                 .values_list('employee_id', 'effective_from', 'days', 'half_days')):
+        own.setdefault(str(eid), []).append((frm, days, half))
     people = list(Employee.objects.for_company(company_id).filter(pk__in=list(employee_ids)).values_list('id', 'weekly_off_days'))
     for eid, col in people:
         now_days = WeeklyOffSchedule(col, cr, own.get(str(eid), ())).days_on(today)
@@ -135,8 +160,8 @@ def _sync_and_recompute(company_id: str, employee_ids, since: date, reason: str)
 # ---------------------------------------------------------------- the company's rule
 
 def _rule_json(r) -> dict:
-    return {'id': str(r.pk), 'effectiveFrom': r.effective_from.isoformat(), 'days': list(r.days), 'dayNames': day_names(r.days),
-            'note': r.note, 'createdAt': r.created_at.isoformat() if r.created_at else None}
+    return {'id': str(r.pk), 'effectiveFrom': r.effective_from.isoformat(), 'days': list(r.days), 'halfDays': r.half_days or {},
+            'dayNames': day_names(r.days, r.half_days), 'note': r.note, 'createdAt': r.created_at.isoformat() if r.created_at else None}
 
 
 def company_rules(user: AuthUser) -> dict:
@@ -151,7 +176,8 @@ def company_rules(user: AuthUser) -> dict:
     else:
         counts = Counter(tuple(sorted(set(w or []))) for w in Employee.objects.for_company(cid).values_list('weekly_off_days', flat=True))
         days = list(counts.most_common(1)[0][0]) if counts else [6]
-    return {'rules': [_rule_json(r) for r in rules], 'current': {'days': days, 'dayNames': day_names(days)},
+    half = (cur.half_days or {}) if rules and cur else {}
+    return {'rules': [_rule_json(r) for r in rules], 'current': {'days': days, 'halfDays': half, 'dayNames': day_names(days, half)},
             'seeded': bool(rules)}
 
 
@@ -160,17 +186,19 @@ def set_company_rule(user: AuthUser, body: dict) -> dict:
     on that date is replaced. It applies to everyone without their own rule."""
     cid = _require(user)
     frm, days = _date(body.get('effectiveFrom')), _days(body.get('days'))
+    half = _half_days(body.get('halfDays'), days)
     note = (body.get('note') or '').strip() or None
     with transaction.atomic():
         ensure_seeded(cid, user.id)
         existing = CompanyWeeklyOff.objects.for_company(cid).filter(effective_from=frm).first()
         before = _rule_json(existing) if existing else None
         if existing:
-            existing.days, existing.note = days, note
-            existing.save(update_fields=['days', 'note'])
+            existing.days, existing.half_days, existing.note = days, half, note
+            existing.save(update_fields=['days', 'half_days', 'note'])
             row = existing
         else:
-            row = CompanyWeeklyOff.objects.create(company_id=cid, effective_from=frm, days=days, note=note, created_by_id=user.id)
+            row = CompanyWeeklyOff.objects.create(company_id=cid, effective_from=frm, days=days, half_days=half, note=note,
+                                                  created_by_id=user.id)
         audit('update' if existing else 'create', 'company_weekly_off', actor_id=user.id, row_id=row.pk, before=before,
               after=_rule_json(row))
         everyone = list(Employee.objects.for_company(cid).values_list('id', flat=True))
@@ -232,8 +260,8 @@ def employee_rules(user: AuthUser, query: dict | None = None) -> dict:
             cur[str(r.employee_id)] = str(r.pk)
     return {'rows': [{'id': str(r.pk), 'employeeId': str(r.employee_id), 'empCode': r.employee.emp_code, 'name': r.employee.name_en,
                       **place.get(str(r.employee_id), {'branch': None, 'department': None}),
-                      'effectiveFrom': r.effective_from.isoformat(), 'days': list(r.days), 'dayNames': day_names(r.days),
-                      'note': r.note, 'inForce': cur.get(str(r.employee_id)) == str(r.pk)} for r in rows]}
+                      'effectiveFrom': r.effective_from.isoformat(), 'days': list(r.days), 'halfDays': r.half_days or {},
+                      'dayNames': day_names(r.days, r.half_days), 'note': r.note, 'inForce': cur.get(str(r.employee_id)) == str(r.pk)} for r in rows]}
 
 
 def employee_rules_csv(user: AuthUser, query: dict | None = None) -> tuple[str, str]:
@@ -246,19 +274,21 @@ def employee_rules_csv(user: AuthUser, query: dict | None = None) -> tuple[str, 
     return 'employee-weekly-off.csv', buf.getvalue()
 
 
-def _set_one(cid: str, user: AuthUser, employee_id, frm: date, days: list[int], note: str | None) -> EmployeeWeeklyOff:
+def _set_one(cid: str, user: AuthUser, employee_id, frm: date, days: list[int], note: str | None,
+             half: dict | None = None) -> EmployeeWeeklyOff:
+    half = half or {}
     existing = EmployeeWeeklyOff.objects.for_company(cid).filter(employee_id=employee_id, effective_from=frm).first()
     if existing:
-        before = {'days': list(existing.days), 'note': existing.note}
-        existing.days, existing.note = days, note
-        existing.save(update_fields=['days', 'note'])
+        before = {'days': list(existing.days), 'halfDays': existing.half_days, 'note': existing.note}
+        existing.days, existing.half_days, existing.note = days, half, note
+        existing.save(update_fields=['days', 'half_days', 'note'])
         audit('update', 'employee_weekly_off', actor_id=user.id, row_id=existing.pk, before=before,
-              after={'days': days, 'note': note, 'effectiveFrom': frm.isoformat()})
+              after={'days': days, 'halfDays': half, 'note': note, 'effectiveFrom': frm.isoformat()})
         return existing
-    row = EmployeeWeeklyOff.objects.create(company_id=cid, employee_id=employee_id, effective_from=frm, days=days, note=note,
-                                           created_by_id=user.id)
+    row = EmployeeWeeklyOff.objects.create(company_id=cid, employee_id=employee_id, effective_from=frm, days=days,
+                                           half_days=half, note=note, created_by_id=user.id)
     audit('create', 'employee_weekly_off', actor_id=user.id, row_id=row.pk,
-          after={'employeeId': str(employee_id), 'effectiveFrom': frm.isoformat(), 'days': days, 'note': note})
+          after={'employeeId': str(employee_id), 'effectiveFrom': frm.isoformat(), 'days': days, 'halfDays': half, 'note': note})
     return row
 
 
@@ -271,7 +301,8 @@ def set_employee_rule(user: AuthUser, body: dict) -> dict:
     frm, days = _date(body.get('effectiveFrom')), _days(body.get('days'))
     with transaction.atomic():
         ensure_seeded(cid, user.id)
-        row = _set_one(cid, user, eid, frm, days, (body.get('note') or '').strip() or None)
+        row = _set_one(cid, user, eid, frm, days, (body.get('note') or '').strip() or None,
+                       _half_days(body.get('halfDays'), days))
         queued = _sync_and_recompute(cid, [eid], frm, 'weekly_off_changed')
     return {'id': str(row.pk), 'recomputeQueued': queued}
 

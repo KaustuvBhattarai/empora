@@ -26,7 +26,9 @@ from engines.bs_calendar import weekday_of
 from empora.core.clock import npt_today
 from empora.db.models import CompanyWeeklyOff, Employee, EmployeeWeeklyOff, Roster
 
-__all__ = ['NOT_ROSTERED', 'WeeklyOffSchedule', 'is_weekly_off', 'roster_cell', 'roster_cells', 'weekly_off_days_of',
+HALVES = ('first', 'second')
+
+__all__ = ['HALVES', 'half_map', 'half_off_of', 'half_off_value', 'half_offs', 'NOT_ROSTERED', 'WeeklyOffSchedule', 'is_weekly_off', 'roster_cell', 'roster_cells', 'weekly_off_days_of',
            'weekly_offs', 'with_history']
 
 
@@ -48,16 +50,23 @@ def _date(d) -> date:
     return d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
 
 
-def _latest(timeline: list[tuple[date, list[int]]], on: date):
-    """The days of the last entry whose date is on or before `on` (timeline sorted by date), or None."""
-    i = bisect_right([d for d, _ in timeline], on)
-    return timeline[i - 1][1] if i else None
+def _latest(timeline: list[tuple], on: date):
+    """The last entry (date, days[, half days]) whose date is on or before `on` (timeline sorted by date), or None."""
+    i = bisect_right([r[0] for r in timeline], on)
+    return timeline[i - 1] if i else None
+
+
+def half_map(raw) -> dict[int, str]:
+    """A stored half-day map ({'6': 'first'}) as {weekday: 'first' | 'second'}; anything else is dropped."""
+    return {int(k): v for k, v in (raw or {}).items() if v in HALVES}
 
 
 class WeeklyOffSchedule(list):
     """One employee's weekly-off weekdays by date. As a list it holds the weekdays in force today (so code that only
     needs "the" weekdays keeps working); `days_on(day)` resolves any day: the employee's own rule, else the company's,
-    else the employee record's weekdays (`base`)."""
+    else the employee record's weekdays (`base`). `half_on(day)` is the half of the day that is off when the weekday is a
+    half day off in the rule in force ('first' or 'second'), else None. Rule entries are (from, days) or
+    (from, days, half days)."""
 
     def __init__(self, base, company_rules=(), own_rules=()):
         self.base = list(base or [])
@@ -65,13 +74,37 @@ class WeeklyOffSchedule(list):
         self.own_rules = sorted(own_rules, key=lambda r: r[0])
         super().__init__(self.days_on(npt_today()))
 
-    def days_on(self, on) -> list[int]:
+    def _rule(self, on):
         d = _date(on)
-        own = _latest(self.own_rules, d)
-        if own is not None:
-            return list(own)
-        company = _latest(self.company_rules, d)
-        return list(company) if company is not None else list(self.base)
+        return _latest(self.own_rules, d) or _latest(self.company_rules, d)
+
+    def days_on(self, on) -> list[int]:
+        rule = self._rule(on)
+        return list(rule[1]) if rule is not None else list(self.base)
+
+    def has_half(self) -> bool:
+        """Whether any rule of this person's schedule has a half day off."""
+        return any(half_map(r[2] if len(r) > 2 else None) for r in (*self.own_rules, *self.company_rules))
+
+    def half_on(self, on) -> str | None:
+        rule = self._rule(on)
+        if rule is None:
+            return None
+        wd = weekday_of(_iso(on))
+        return half_map(rule[2] if len(rule) > 2 else None).get(wd) if wd not in rule[1] else None
+
+
+def half_off_of(local_date: str | date, weekly_off_days, roster_shift_id=NOT_ROSTERED) -> str | None:
+    """The half of the day that is a weekly off ('first' or 'second') when the weekday is a half day off, else None. A
+    roster row decides the day whole (it is a working day or an "Off" day), so it never gives a half."""
+    if roster_shift_id is not NOT_ROSTERED or not isinstance(weekly_off_days, WeeklyOffSchedule):
+        return None
+    return weekly_off_days.half_on(local_date)
+
+
+def half_off_value(local_date: str | date, weekly_off_days, roster_shift_id=NOT_ROSTERED) -> float:
+    """0.5 on a half day off, else 0: how much of the day a weekly off takes."""
+    return 0.5 if half_off_of(local_date, weekly_off_days, roster_shift_id) else 0.0
 
 
 def is_weekly_off(local_date: str | date, weekly_off_days, roster_shift_id=NOT_ROSTERED) -> bool:
@@ -112,13 +145,13 @@ def with_history(rows: list[dict]) -> list[dict]:
     company_rules: dict[str, list] = {}
     own: dict[str, list] = {}
     for cid, ids in by_company.items():
-        found = list(CompanyWeeklyOff.objects.for_company(cid).values_list('effective_from', 'days'))
+        found = list(CompanyWeeklyOff.objects.for_company(cid).values_list('effective_from', 'days', 'half_days'))
         if not found:
             continue
-        company_rules[cid] = [(frm, list(days)) for frm, days in found]
-        for eid, frm, days in (EmployeeWeeklyOff.objects.for_company(cid).filter(employee_id__in=ids)
-                               .values_list('employee_id', 'effective_from', 'days')):
-            own.setdefault(str(eid), []).append((frm, list(days)))
+        company_rules[cid] = [(frm, list(days), half) for frm, days, half in found]
+        for eid, frm, days, half in (EmployeeWeeklyOff.objects.for_company(cid).filter(employee_id__in=ids)
+                                     .values_list('employee_id', 'effective_from', 'days', 'half_days')):
+            own.setdefault(str(eid), []).append((frm, list(days), half))
     for r in rows:
         cr, mine = company_rules.get(str(r['company_id']), ()), own.get(str(r['id']), ())
         if cr or mine:
@@ -144,3 +177,25 @@ def weekly_offs(employee_ids, dates, *, weekly_off_days: dict[str, list[int]] | 
     offs = weekly_off_days if weekly_off_days is not None else weekly_off_days_of(ids)
     cells = roster_cells(ids, days[0], days[-1])
     return {(e, d): is_weekly_off(d, offs.get(e), cells.get((e, d), NOT_ROSTERED)) for e in ids for d in days}
+
+
+def half_offs(employee_ids, dates, *, weekly_off_days: dict[str, list[int]] | None = None) -> dict[tuple[str, str], str]:
+    """The half day offs among (employee, date): {(employee_id, 'YYYY-MM-DD'): 'first' | 'second'}, only the days that are
+    one (a roster row, a full weekly off or a day without a half-day rule never appears). No query unless somebody has a
+    half-day weekly off rule."""
+    ids = list(dict.fromkeys(str(e) for e in employee_ids))
+    days = sorted({_iso(d) for d in dates})
+    if not ids or not days:
+        return {}
+    offs = weekly_off_days if weekly_off_days is not None else weekly_off_days_of(ids)
+    live = [e for e in ids if isinstance(offs.get(e), WeeklyOffSchedule) and offs[e].has_half()]
+    if not live:
+        return {}
+    cells = roster_cells(live, days[0], days[-1])
+    out = {}
+    for e in live:
+        for d in days:
+            h = half_off_of(d, offs[e], cells.get((e, d), NOT_ROSTERED))
+            if h:
+                out[(e, d)] = h
+    return out

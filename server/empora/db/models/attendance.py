@@ -1056,6 +1056,7 @@ class CompanyWeeklyOff(models.Model):
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='weekly_offs')
     effective_from = models.DateField()
     days = ArrayField(models.SmallIntegerField())
+    half_days = models.JSONField(db_default={}, default=dict)     # {weekday: 'first' | 'second'}: a half day off
     note = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by',
@@ -1076,6 +1077,7 @@ class EmployeeWeeklyOff(models.Model):
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='weekly_off_history')
     effective_from = models.DateField()
     days = ArrayField(models.SmallIntegerField())
+    half_days = models.JSONField(db_default={}, default=dict)     # {weekday: 'first' | 'second'}: a half day off
     note = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by',
