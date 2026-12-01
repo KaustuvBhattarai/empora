@@ -66,6 +66,10 @@ def test_company_profile_and_header(tok):
     assert r.json()['company']['nameEn'] == 'Demo Pvt Ltd' and r.json()['company']['code'] == 'DEMO'
     bs = r.json()['today']['bs']
     assert len(bs) == 10 and bs[4] == '-' and bs[7] == '-'
+    # The name saved on the profile is the company's name everywhere (switcher, account menu, user lists).
+    assert one("SELECT name_en, name_ne FROM company WHERE code = 'DEMO'") == {'name_en': 'Demo Pvt Ltd', 'name_ne': 'डेमो'}
+    send('put', f'{S}/company.profile', tok['hr'], {'nameEn': 'Demo Renamed', 'pan': '123456789'})
+    assert one("SELECT name_en, name_ne FROM company WHERE code = 'DEMO'") == {'name_en': 'Demo Renamed', 'name_ne': 'डेमो'}
 
 
 def test_branches_and_org_units(tok, demo):

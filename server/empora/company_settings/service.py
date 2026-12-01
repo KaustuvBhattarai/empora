@@ -105,11 +105,29 @@ def put_setting(user: AuthUser, key: str, body) -> dict:
     change = None
     if key in safeguards.KEYS:
         change = safeguards.check_change(user, key, before if before is not None else parse_setting(key, {}), parsed, reason)
-    settings_store.put_setting(cid, key, parsed, updated_by=user.id)
-    audit('update', 'company_setting', actor_id=user.id, row_id=key, before=before,
-          after={**parsed, '_safeguards': change} if change else parsed)
+    with transaction.atomic():
+        settings_store.put_setting(cid, key, parsed, updated_by=user.id)
+        audit('update', 'company_setting', actor_id=user.id, row_id=key, before=before,
+              after={**parsed, '_safeguards': change} if change else parsed)
+        if key == 'company.profile':
+            _rename_company(user, cid, parsed)
     safeguards.notify_admins(cid, user, key, change)
     return {'key': key, 'value': parsed}
+
+
+def _rename_company(user: AuthUser, cid: str, profile: dict) -> None:
+    """The company's name saved on its profile is its name everywhere: the company switcher, the account menu, user
+    lists and reports read the company record, so a changed name is written there too (audited)."""
+    names = {'name_en': (profile.get('nameEn') or '').strip(), 'name_ne': (profile.get('nameNe') or '').strip() or None}
+    if not names['name_en']:
+        return
+    row = Company.objects.for_company(cid).values('name_en', 'name_ne').first()
+    if not row:
+        return
+    changes = {k: v for k, v in names.items() if (k == 'name_en' or 'nameNe' in profile) and row[k] != v}
+    if changes:
+        Company.objects.for_company(cid).update(**changes)
+        audit('update', 'company', actor_id=user.id, row_id=cid, before={k: row[k] for k in changes}, after=changes)
 
 
 # `from` is a Python keyword, so this serializer is built with type() (DRF collects the fields from the dict).
