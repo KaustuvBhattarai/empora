@@ -62,6 +62,7 @@ def changed_months(company_id: str, employee_id: str, before: str) -> list[dict]
     from .runs import ARREARS_SOURCES, blend_segments
     slips = list(Payslip.objects.for_company(company_id).filter(employee_id=employee_id, run__locked_at__isnull=False,
                                                                 run__run_type__in=ARREARS_SOURCES, run__period__end_ad__lt=before)
+                 .order_by('run__period__start_ad', 'run__locked_at')   # oldest month first, as the Arrear Review lists them
                  .values('run_id', 'run__period__start_ad', 'run__period__end_ad', 'run__period__bs_year', 'run__period__bs_month',
                          'inputs_snapshot'))
     if not slips:
