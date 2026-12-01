@@ -52,9 +52,11 @@ function currentFy() {
 function sentences(r, festivalDays) {
   const month = BS_MONTH_NAMES_EN[r.bsMonth - 1];
   const on = eligibilityText(r, festivalDays);
-  const inMonth = !r.eligibilityFestival && (!r.eligibilityMonth || r.eligibilityMonth === r.bsMonth);
+  const inMonth = !r.eligibilityMonth || r.eligibilityMonth === r.bsMonth;
   const share = Number(r.rate) === 1 ? 'one month of' : `${Number(r.rate) * 100}% of`;
-  const out = [`Pays ${share} ${r.baseCodes.join(' + ')}, as it stands on ${inMonth ? on : `the last day of ${month}`}.`];
+  const when =
+    inMonth && !r.eligibilityFestival ? on : `the eligibility date, or on the last day of ${month} when that date falls outside ${month}`;
+  const out = [`Pays ${share} ${r.baseCodes.join(' + ')}, as it stands on ${when}.`];
   if (r.counting === 'service_days') {
     out.push(
       `Counts days of service from ${countFromText(r)} up to ${on}: in full from ${r.fullAfterDays} days, otherwise days ÷ ${r.divisorDays}.`,

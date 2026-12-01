@@ -302,8 +302,8 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
                 base = base + D(((sal or {}).get('base_amounts') or {}).get(code) or 0)
             row = {'employeeId': eid, 'empCode': e['emp_code'], 'name': e['name_en'], 'branch': place.get('branch__name_en') or '',
                    'department': place.get('org_unit__name_en') or '', 'joinDate': joined.isoformat() if joined else '',
-                   'exitDate': leaves.isoformat() if leaves else '', 'countedFrom': '', 'fullDays': 0, 'unpaidDays': '0.00', 'absentDays': '0.00',
-                   'stopPayDays': '0.00', 'eligibleDays': '0.00',
+                   'exitDate': leaves.isoformat() if leaves else '', 'countedFrom': '', 'fullDays': 0, 'unpaidDays': '0.00',
+                   'absentDays': '0.00', 'stopPayDays': '0.00', 'eligibleDays': '0.00',
                    'base': to_fixed(base, 2), 'remark': 'Excluded', 'reason': '', 'amount': '0.00'}
             out.append(row)
             start = joined or fy_from
@@ -363,8 +363,8 @@ def for_run(company_id: str, fy_start: int, employee_ids: list[str]) -> dict[str
 
 ESTIMATE_COLUMNS = [{'key': k, 'header': h} for k, h in (
     ('empCode', 'Code'), ('name', 'Name'), ('branch', 'Branch'), ('department', 'Department'), ('joinDate', 'Joined'),
-    ('exitDate', 'Leaves'), ('countedFrom', 'Counted from'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'), ('absentDays', 'Absent days'),
-    ('stopPayDays', 'Stop pay days'), ('eligibleDays', 'Eligible days'),
+    ('exitDate', 'Leaves'), ('countedFrom', 'Counted from'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'),
+    ('absentDays', 'Absent days'), ('stopPayDays', 'Stop pay days'), ('eligibleDays', 'Eligible days'),
     ('base', 'Base'), ('remark', 'Remark'), ('reason', 'Why excluded'), ('amount', 'Amount'))]
 
 
