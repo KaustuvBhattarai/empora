@@ -12,7 +12,7 @@ import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
-import { deductedSentence } from '../../lib/festivalRule';
+import { countFromText, deductedSentence, eligibilityText } from '../../lib/festivalRule';
 import { fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -24,6 +24,9 @@ const EMPTY = {
   rate: 1,
   bsMonth: '6',
   eligibilityDay: 1,
+  eligibilityMonth: null,
+  eligibilityFestival: null,
+  countFrom: 'join',
   counting: 'service_days',
   fullAfterDays: 365,
   divisorDays: 365,
@@ -37,6 +40,7 @@ const EMPTY = {
   active: true,
 };
 const MONTHS = BS_MONTH_NAMES_EN.map((m, i) => ({ value: String(i + 1), label: m }));
+const ELIGIBILITY_MONTHS = [{ value: '0', label: 'The payment month' }, ...MONTHS];
 const REMARK_TONE = { Full: 'success', 'Pro rata': 'info', Excluded: 'neutral' };
 
 function currentFy() {
@@ -45,26 +49,34 @@ function currentFy() {
 }
 
 /** A rule's settings as sentences, the way the form reads. */
-function sentences(r) {
+function sentences(r, festivalDays) {
   const month = BS_MONTH_NAMES_EN[r.bsMonth - 1];
+  const on = eligibilityText(r, festivalDays);
+  const inMonth = !r.eligibilityMonth || r.eligibilityMonth === r.bsMonth;
   const share = Number(r.rate) === 1 ? 'one month of' : `${Number(r.rate) * 100}% of`;
-  const out = [`Pays ${share} ${r.baseCodes.join(' + ')}, as it stands on ${r.eligibilityDay} ${month}.`];
+  const when =
+    inMonth && !r.eligibilityFestival ? on : `the eligibility date, or on the last day of ${month} when that date falls outside ${month}`;
+  const out = [`Pays ${share} ${r.baseCodes.join(' + ')}, as it stands on ${when}.`];
   if (r.counting === 'service_days') {
     out.push(
-      `Counts days of service up to ${r.eligibilityDay} ${month}: in full from ${r.fullAfterDays} days, otherwise days ÷ ${r.divisorDays}.`,
+      `Counts days of service from ${countFromText(r)} up to ${on}: in full from ${r.fullAfterDays} days, otherwise days ÷ ${r.divisorDays}.`,
     );
     if (r.minDays > 0) out.push(`Nobody with fewer than ${r.minDays} days gets it.`);
     out.push(deductedSentence(r));
   } else {
     out.push('Counts months of service in the fiscal year ÷ 12 (Labour Act s.37(3)).');
   }
-  out.push(r.excludeLeavingBefore ? `People leaving before ${r.eligibilityDay} ${month} get nothing.` : 'Leavers are paid for their days.');
+  out.push(r.excludeLeavingBefore ? `People leaving before ${on} get nothing.` : 'Leavers are paid for their days.');
   out.push(r.payMode === 'separate' ? 'Paid in a pay run of its own.' : `Paid with the ${month} salary.`);
   return out.join(' ');
 }
 
-function RuleDrawer({ rule, onClose, onSaved, categories }) {
-  const [f, setF] = useState(() => (rule?.id ? { ...rule, bsMonth: String(rule.bsMonth) } : { ...EMPTY }));
+function RuleDrawer({ rule, onClose, onSaved, categories, festivalDays }) {
+  const [f, setF] = useState(() => ({
+    ...(rule?.id ? rule : EMPTY),
+    bsMonth: String(rule?.id ? rule.bsMonth : EMPTY.bsMonth),
+    eligibilityMonth: rule?.eligibilityMonth ? String(rule.eligibilityMonth) : '0',
+  }));
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
@@ -76,6 +88,9 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
         rate: String(f.rate),
         bsMonth: Number(f.bsMonth),
         eligibilityDay: Number(f.eligibilityDay),
+        eligibilityMonth: Number(f.eligibilityMonth) || null,
+        eligibilityFestival: f.eligibilityFestival || null,
+        countFrom: f.countFrom,
         counting: f.counting,
         fullAfterDays: Number(f.fullAfterDays),
         divisorDays: Number(f.divisorDays),
@@ -107,7 +122,7 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
         )}
         <MultiSelect
           label="Rate of these heads"
-          description="Their full monthly amounts on the eligibility date, not prorated."
+          description="Their full monthly amounts, not prorated: on the eligibility date when it is in the payment month, else on the payment month's last day."
           data={['BASIC', 'DA', 'ALLOWANCE', ...f.baseCodes].filter((v, i, a) => a.indexOf(v) === i)}
           searchable
           value={f.baseCodes}
@@ -122,10 +137,26 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
           value={f.rate}
           onChange={set('rate')}
         />
+        <Select label="Payment month" data={MONTHS} value={f.bsMonth} onChange={(v) => v && set('bsMonth')(v)} allowDeselect={false} />
         <Group grow>
-          <Select label="Payment month" data={MONTHS} value={f.bsMonth} onChange={(v) => v && set('bsMonth')(v)} allowDeselect={false} />
+          <Select
+            label="Eligibility month"
+            data={ELIGIBILITY_MONTHS}
+            value={f.eligibilityMonth}
+            onChange={(v) => set('eligibilityMonth')(v ?? '0')}
+            allowDeselect={false}
+          />
           <NumberInput label="Eligibility day" min={1} max={32} value={f.eligibilityDay} onChange={set('eligibilityDay')} />
         </Group>
+        <Select
+          label="Or a festival day"
+          description="Where the holiday calendar dates it, it is the eligibility date; in other years the month and day above are."
+          clearable
+          searchable
+          data={festivalDays.map((d) => ({ value: d.key, label: d.name }))}
+          value={f.eligibilityFestival}
+          onChange={set('eligibilityFestival')}
+        />
         <SegmentedControl
           value={f.counting}
           onChange={set('counting')}
@@ -134,6 +165,18 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
             { value: 'fy_months', label: 'Months in the year' },
           ]}
         />
+        {f.counting === 'service_days' ? (
+          <Select
+            label="Count service from"
+            data={[
+              { value: 'join', label: 'Date of joining' },
+              { value: 'last_transfer', label: 'Last branch transfer or rejoining, when later' },
+            ]}
+            value={f.countFrom}
+            onChange={(v) => v && set('countFrom')(v)}
+            allowDeselect={false}
+          />
+        ) : null}
         {f.counting === 'service_days' ? (
           <Group grow>
             <NumberInput label="Full after (days)" min={1} value={f.fullAfterDays} onChange={set('fullAfterDays')} />
@@ -218,7 +261,8 @@ function Estimate({ rule, fy }) {
       </Group>
       {q.data ? (
         <Text size="sm" c="dimmed">
-          Eligibility date {fmtAd(q.data.eligibilityDate)}. {fmtMoney(q.data.total)} in all.
+          Eligibility date {fmtAd(q.data.eligibilityDate)}
+          {q.data.eligibilityFestival ? ` (${q.data.eligibilityFestival})` : ''}. {fmtMoney(q.data.total)} in all.
         </Text>
       ) : null}
       <DataTable
@@ -243,7 +287,20 @@ function Estimate({ rule, fy }) {
               </>
             ),
           },
-          { key: 'joinDate', header: 'Joined', render: (r) => (r.joinDate ? fmtAd(r.joinDate) : '—') },
+          {
+            key: 'joinDate',
+            header: 'Joined',
+            render: (r) => (
+              <>
+                {r.joinDate ? fmtAd(r.joinDate) : '—'}
+                {r.countedFrom && r.countedFrom !== r.joinDate ? (
+                  <Text size="xs" c="dimmed">
+                    Counted from {fmtAd(r.countedFrom)}
+                  </Text>
+                ) : null}
+              </>
+            ),
+          },
           { key: 'exitDate', header: 'Leaves', render: (r) => (r.exitDate ? fmtAd(r.exitDate) : '—') },
           { key: 'fullDays', header: 'Days of service', align: 'right', render: (r) => <span className="num">{r.fullDays}</span> },
           { key: 'unpaidDays', header: 'Unpaid', align: 'right', render: (r) => <span className="num">{Number(r.unpaidDays)}</span> },
@@ -368,7 +425,7 @@ export default function FestivalRulesPage() {
                 ) : null}
               </Group>
             </Group>
-            <Text size="sm">{sentences(r)}</Text>
+            <Text size="sm">{sentences(r, q.data?.festivalDays ?? [])}</Text>
           </Stack>
         </Paper>
       ))}
@@ -385,6 +442,7 @@ export default function FestivalRulesPage() {
         <RuleDrawer
           rule={editing}
           categories={cats.data?.categories ?? []}
+          festivalDays={q.data?.festivalDays ?? []}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);

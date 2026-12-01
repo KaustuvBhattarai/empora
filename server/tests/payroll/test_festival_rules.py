@@ -2,7 +2,10 @@
 setting), their estimate (Rigo's Festival Bonus Estimation), and a run of its own that pays exactly the estimate."""
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+
+from engines.bs_calendar import bs_month_bounds
 
 from .helpers import attendance_for, execute, get, one, patch, post
 from .test_payroll_exceptions import P5, P6, computed, locked, period, regular, slip, w  # noqa: F401  (w is the fixture)
@@ -193,3 +196,118 @@ def test_hku_dashain_as_rigo_runs_it(w):
     s = slip(w, made.body['id'], w['demo']['ram'])
     assert _line(s, 'FESTIVAL')['amount'] == '1479.45' and _line(s, 'BASIC') is None
     assert s['tax']['regularShare'] is False and s['tax']['onPaymentRecovery'] == 'distribute'
+
+
+# Ghatasthapana 2083 (Ashwin 25) is 11 October 2026 in Empora's holiday catalogue (shifts/holiday_catalog.py).
+GHATASTHAPANA = '2026-10-11'
+
+
+def _career(w, emp, kind, on, details, status='applied'):
+    execute("""INSERT INTO career_event (company_id, employee_id, kind, effective_date, details, status)
+               VALUES (%s, %s, %s, %s, %s::jsonb, %s)""", [w['demo']['company_id'], emp, kind, on, json.dumps(details), status])
+
+
+def _rows(w, rule_id, fy=2083) -> tuple[dict, dict]:
+    r = get(w['hr'], f'/festival-rules/{rule_id}/estimate', {'fiscalYearStart': fy})
+    assert r.status == 200, r
+    return r.body, {x['empCode']: x for x in r.body['rows']}
+
+
+def test_the_eligibility_date_can_be_any_day_of_the_year_or_a_festival_day(w):
+    """Rigo's Eligibility date is any date: HKU's Dashain, paid in Bhadra, counted service to Ghatasthapana."""
+    _dates(w, ram=('2026-06-15', None))
+    # As before: no month named, the payment month's day.
+    rid = _rule(w, bsMonth=5)
+    body, e = _rows(w, rid)
+    assert (body['eligibilityDate'], body['eligibilityFestival'], body['baseDate']) == ('2026-08-17', '', '2026-08-17')
+    assert (e['E002']['fullDays'], e['E002']['amount']) == (64, '5260.27')   # 30,000 x 64 / 365
+    rule = get(w['hr'], '/festival-rules').body['rules'][0]
+    assert (rule['eligibilityMonth'], rule['eligibilityFestival'], rule['countFrom']) == (None, None, 'join')
+    # A day of another month: Ashwin 25.
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'eligibilityMonth': 6, 'eligibilityDay': 25}).status == 200
+    body, e = _rows(w, rid)
+    assert (body['eligibilityDate'], body['eligibilityFestival']) == (GHATASTHAPANA, '')
+    # 15 June to 11 October, both counted: 119 days; 30,000 x 119 / 365.
+    assert (e['E002']['fullDays'], e['E002']['countedFrom'], e['E002']['amount'], e['E002']['remark']) == \
+        (119, '2026-06-15', '9780.82', 'Pro rata')
+    assert e['E001']['amount'] == '40000.00'
+    # A festival day of the calendar wins where the calendar dates it.
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'eligibilityMonth': None, 'eligibilityDay': 1,
+                                                    'eligibilityFestival': 'ghatasthapana'}).status == 200
+    body, e = _rows(w, rid)
+    assert (body['eligibilityDate'], body['eligibilityFestival'], e['E002']['amount']) == \
+        (GHATASTHAPANA, 'Ghatasthapana', '9780.82')
+    assert {'key': 'ghatasthapana', 'name': 'Ghatasthapana'} in get(w['hr'], '/festival-rules').body['festivalDays']
+    # A year the calendar has no date for: the rule's month and day (here the payment month's first day).
+    body, _ = _rows(w, rid, fy=2084)
+    assert (body['eligibilityDate'], body['eligibilityFestival']) == (str(bs_month_bounds(2084, 5)['startAd']), '')
+    # Checked.
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'eligibilityFestival': 'no_such_day'}).status == 400
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'eligibilityMonth': 13}).status == 400
+
+
+def test_outside_the_payment_month_the_base_is_the_pay_of_the_payment_month(w):
+    """Rigo works the amount out when it pays it: a raise after the payment month is not in it, even where it starts
+    before the eligibility date; with no pay in the payment month there is nothing."""
+    _dates(w, ram=('2024-01-01', None))
+    assert post(w['hr'], '/assignments', {'employeeId': w['demo']['ram'], 'structureVersionId': w['std'], 'from': '2026-09-20',
+                                          'baseAmounts': {'BASIC': '36000.00'}}).status == 201
+    rid = _rule(w, bsMonth=5, eligibilityFestival='ghatasthapana')
+    body, e = _rows(w, rid)
+    assert body['baseDate'] == '2026-09-16'   # Bhadra 2083's last day
+    assert (e['E002']['base'], e['E002']['amount']) == ('30000.00', '30000.00')
+    # Paid in Ashwin with the same eligibility date (inside the payment month): read on that date, as rules always were.
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'bsMonth': 6}).status == 200
+    body, e = _rows(w, rid)
+    assert (body['baseDate'], e['E002']['base']) == (GHATASTHAPANA, '36000.00')
+    # Pay that starts only after the payment month.
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'bsMonth': 5}).status == 200
+    execute("DELETE FROM salary_assignment WHERE employee_id = %s AND lower(valid) < '2026-09-20'", [w['demo']['ram']])
+    _, e = _rows(w, rid)
+    assert (e['E002']['amount'], e['E002']['reason']) == ('0.00', 'no salary in the payment month')
+
+
+def test_service_can_be_counted_from_the_last_branch_transfer_or_rejoining(w):
+    """Rigo counted the Dashain service of HKU's one 2026 branch transfer from the transfer (181 days to Ghatasthapana)."""
+    _dates(w, ram=('2024-01-01', None))
+    sita, ram = w['demo']['sita'], w['demo']['ram']
+    branch = w['demo']['branch_id']
+    _career(w, sita, 'transfer', '2026-04-14', {'branchId': branch, 'event': 'Branch Transfer'})
+    _career(w, ram, 'transfer', '2026-04-14', {'orgUnitId': None, 'event': 'Department Transfer'})
+    _career(w, ram, 'rehire', '2026-07-01', {}, status='cancelled')
+    rid = _rule(w, bsMonth=5, eligibilityFestival='ghatasthapana')
+    # Counted from joining (the default): both full.
+    _, e = _rows(w, rid)
+    assert (e['E001']['countedFrom'], e['E001']['amount'], e['E002']['amount']) == ('2024-01-01', '40000.00', '30000.00')
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'countFrom': 'last_transfer'}).status == 200
+    _, e = _rows(w, rid)
+    # 14 April to 11 October, both counted: 181 days; 40,000 x 181 / 365.
+    assert (e['E001']['countedFrom'], e['E001']['fullDays'], e['E001']['amount'], e['E001']['remark']) == \
+        ('2026-04-14', 181, '19835.62', 'Pro rata')
+    # A department transfer and a cancelled rejoining do not count.
+    assert (e['E002']['countedFrom'], e['E002']['amount']) == ('2024-01-01', '30000.00')
+    # A rejoining does; a transfer after the eligibility date does not.
+    _career(w, ram, 'rehire', '2026-07-01', {})
+    _career(w, sita, 'transfer', '2026-10-20', {'branchId': branch})
+    _, e = _rows(w, rid)
+    assert (e['E002']['countedFrom'], e['E002']['fullDays'], e['E002']['amount']) == ('2026-07-01', 103, '8465.75')
+    assert e['E001']['countedFrom'] == '2026-04-14'
+    assert patch(w['hr'], f'/festival-rules/{rid}', {'countFrom': 'since_birth'}).status == 400
+
+
+def test_hku_dashain_with_rigos_eligibility_date(w):
+    """HKU's Dashain rule as Rigo paid it in Bhadra 2083: 100% of Basic, paid separately in Bhadra, service counted to
+    Ghatasthapana (Ashwin 25 where the calendar has no date) from joining or the last branch transfer, full from 365
+    days, days / 365 below, excluded under 1 day and when leaving before that date, nothing deducted."""
+    _dates(w, sita=('2023-04-01', None), ram=('2025-12-16', None))
+    _career(w, w['demo']['sita'], 'transfer', '2026-04-14', {'branchId': w['demo']['branch_id'], 'event': 'Branch Transfer'})
+    rid = _rule(w, bsMonth=5, eligibilityMonth=6, eligibilityDay=25, eligibilityFestival='ghatasthapana',
+                countFrom='last_transfer', minDays=1)
+    body, e = _rows(w, rid)
+    assert body['eligibilityDate'] == GHATASTHAPANA
+    assert (e['E001']['fullDays'], e['E001']['amount']) == (181, '19835.62')
+    # 16 December 2025 to 11 October 2026: 300 days; 30,000 x 300 / 365.
+    assert (e['E002']['fullDays'], e['E002']['amount']) == (300, '24657.53')
+    made = post(w['hr'], f'/festival-rules/{rid}/run', {'periodId': period(w, P5), 'fiscalYearStart': 2083})
+    assert made.status == 201, made
+    assert made.body['total'] == '44493.15'

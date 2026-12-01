@@ -1276,6 +1276,13 @@ class FestivalRule(models.Model):
     rate = models.DecimalField(max_digits=7, decimal_places=4, db_default=1)
     bs_month = models.SmallIntegerField()
     eligibility_day = models.SmallIntegerField(db_default=1)
+    # The eligibility date's BS month; NULL: the payment month (migration 0400).
+    eligibility_bs_month = models.SmallIntegerField(blank=True, null=True)
+    # A festival day of the public-holiday catalogue: the eligibility date in a year the catalogue dates it.
+    eligibility_festival = models.TextField(blank=True, null=True)
+    # Days of service counted from joining, or from the last branch transfer or rejoining when later.
+    count_from = models.TextField(choices=[('join', 'Date of joining'), ('last_transfer', 'Last branch transfer or rejoining')],
+                                  db_default='join')
     counting = models.TextField(choices=[('service_days', 'Days of service'), ('fy_months', 'Months in the fiscal year')],
                                 db_default='service_days')
     full_after_days = models.IntegerField(db_default=365)
