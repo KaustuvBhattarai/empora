@@ -24,7 +24,7 @@ from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import (
     DocumentCategory, Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
-    EmployeeExit, EmployeeFamily, OrgUnit, WorkerCategory,
+    EmployeeExit, EmployeeFamily, JobFamily, OrgUnit, WorkerCategory,
 )
 from empora.people import completeness as record_checks
 from empora.people import reminders
@@ -52,10 +52,12 @@ class Filters(serializers.Serializer):
     designation = _many(serializers.CharField(max_length=200))
     businessUnit = _many(serializers.CharField(max_length=120))
     workerCategoryId = _many(serializers.UUIDField())
+    # Job architecture (AD-11): the job family of the person's title.
+    jobFamilyId = _many(serializers.UUIDField())
 
 
 #: The filters that may repeat in a query string (?jobLevel=A&jobLevel=B).
-REPEATABLE = ('jobLevel', 'designation', 'businessUnit', 'workerCategoryId')
+REPEATABLE = ('jobLevel', 'designation', 'businessUnit', 'workerCategoryId', 'jobFamilyId')
 
 
 def people_filter_options(user: AuthUser) -> dict:
@@ -70,6 +72,8 @@ def people_filter_options(user: AuthUser) -> dict:
                       key=str.lower)
     return {'levels': distinct('job_level'), 'designations': distinct('designation'), 'units': distinct('business_unit'),
             'jobStatuses': [{'id': str(i), 'name': n} for i, n in WorkerCategory.objects.for_company(cid)
+                            .filter(active=True).order_by('name_en').values_list('id', 'name_en')],
+            'jobFamilies': [{'id': str(i), 'name': n} for i, n in JobFamily.objects.for_company(cid)
                             .filter(active=True).order_by('name_en').values_list('id', 'name_en')]}
 
 
@@ -122,6 +126,8 @@ def people_in_scope(user: AuthUser, f: dict, as_of, *, dated: bool = False):
     for key, name in (('jobLevel', 'job_level'), ('designation', 'designation'), ('businessUnit', 'business_unit')):
         if f.get(key):
             qs = qs.filter(**{f'{name}__in': f[key]})
+    if f.get('jobFamilyId'):
+        qs = qs.filter(designation_ref__job_family_id__in=f['jobFamilyId'])
     if f.get('workerCategoryId'):   # the job status of the placement on the report's date, as the branch is
         qs = qs.filter(Exists(placed.filter(worker_category_id__in=f['workerCategoryId'])))
     if not has_role(user, 'hr'):
@@ -211,16 +217,20 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                  .filter(Q(join_date__isnull=True) | Q(join_date__lte=on), Q(exit_date__isnull=True) | Q(exit_date__gte=on))
                  .annotate(g_branch=Coalesce('p_branch', Value('(no branch)'), output_field=TextField()),
                            g_department=Coalesce('p_department', Value('(no department)'), output_field=TextField()),
-                           g_type=Coalesce('p_type', Value(''), output_field=TextField()))
-                 .values('g_branch', 'g_department', 'g_type')
+                           g_type=Coalesce('p_type', Value(''), output_field=TextField()),
+                           g_level=Coalesce('job_level', Value('(no level)'), output_field=TextField()),
+                           g_family=Coalesce('designation_ref__job_family__name_en', Value('(no job family)'),
+                                             output_field=TextField()))
+                 .values('g_branch', 'g_department', 'g_type', 'g_level', 'g_family')
                  .annotate(headcount=Count('id'), female=Count('id', filter=Q(gender=Employee.Gender.FEMALE)),
                            male=Count('id', filter=Q(gender=Employee.Gender.MALE)),
                            other=Count('id', filter=Q(gender__isnull=True) | Q(gender=Employee.Gender.OTHER)))
-                 .order_by('g_branch', 'g_department', 'g_type'))
+                 .order_by('g_branch', 'g_department', 'g_type', 'g_level', 'g_family'))
         out = [{'branch': x['g_branch'], 'department': x['g_department'], 'employment_type': x['g_type'],
+                'level': x['g_level'], 'job_family': x['g_family'],
                 'headcount': x['headcount'], 'female': x['female'], 'male': x['male'], 'other': x['other']} for x in found]
         return Table(cols(('branch', 'Branch'), ('department', 'Department'), ('employment_type', 'Employment type'),
-                          ('headcount', 'Headcount', 'number'), ('female', 'Female', 'number'), ('male', 'Male', 'number'),
+                          ('level', 'Level'), ('job_family', 'Job family'), ('headcount', 'Headcount', 'number'), ('female', 'Female', 'number'), ('male', 'Male', 'number'),
                           ('other', 'Other or not recorded', 'number')), out, f"headcount-{q['date']}")
 
     if name == 'statistics':

@@ -43,7 +43,11 @@ export default function PayslipDetailPage() {
       </Stack>
     );
 
-  const { payslip: p, lines, tax, payChanges = [] } = q.data;
+  const { payslip: p, company, lines, tax, payChanges = [] } = q.data;
+  // The employer as the payslip prints it: name, address and registration number (AD-26).
+  const employerLine = [company?.nameEn, company?.address, company?.registrationNo ? `Registration no. ${company.registrationNo}` : null]
+    .filter(Boolean)
+    .join(', ');
   const { earnings, deductions, employer, noncash } = groupLines(lines);
   const noteOf = (code) => (p.explain ?? []).find((e) => e.code === code)?.text;
   // The tax page works out this fiscal year's tax for the person signed in, so it explains their payslips of this year.
@@ -62,7 +66,7 @@ export default function PayslipDetailPage() {
     <Stack gap="lg" className="hj-pay-page">
       <PageHeader
         title={bsMonthLabel(p.bs_year, p.bs_month)}
-        subtitle={`${p.name_en} (${p.emp_code})`}
+        subtitle={`${p.name_en} (${p.emp_code})${employerLine ? ` · ${employerLine}` : ''}`}
         back={BACK}
         actions={
           <Button

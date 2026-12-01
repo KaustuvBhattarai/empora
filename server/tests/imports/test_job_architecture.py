@@ -138,3 +138,26 @@ def test_rigos_levels_and_titles_import_with_codes_orders_types_and_levels(w):
     # The same sheet again changes nothing.
     job = upload(w.hr, 'job_title', csv_of(titles[:3]))['job']
     assert job['unchanged'] == 2
+
+
+def test_reports_filter_and_group_by_level_and_job_family(w):
+    from empora.reports import service as reports
+    from empora.reports.people import people_filter_options, people_report
+    _levels(w, 'Mid Level')
+    fin = ja.create_family(w.hr, {'nameEn': 'Finance'})
+    ops = ja.create_family(w.hr, {'nameEn': 'Operations'})
+    t_fin = people.create_designation(w.hr, {'code': 'ACC', 'nameEn': 'Accountant', 'familyId': fin['id'], 'category': 'technical'})
+    t_ops = people.create_designation(w.hr, {'code': 'SUP', 'nameEn': 'Supervisor', 'familyId': ops['id']})
+    Employee.objects.filter(pk=w.sita).update(designation_ref_id=t_fin['id'], designation='Accountant', job_level='Mid Level')
+    Employee.objects.filter(pk=w.ram).update(designation_ref_id=t_ops['id'], designation='Supervisor', job_level='Mid Level')
+    # The headcount report is filtered by family and has level and family columns to group by.
+    table = people_report(w.hr, 'headcount-on-date', {'jobFamilyId': [fin['id']]})
+    assert {(r['level'], r['job_family']) for r in table.rows} == {('Mid Level', 'Finance')}
+    assert sum(r['headcount'] for r in table.rows) == 1
+    both = people_report(w.hr, 'headcount-on-date', {})
+    assert {r['job_family'] for r in both.rows} >= {'Finance', 'Operations'}
+    assert [f['name'] for f in people_filter_options(w.hr)['jobFamilies']] == ['Finance', 'Operations']
+    # The report builder lists people with the family and category of their title.
+    run = reports.run_adhoc(w.hr, {'dataset': 'employees', 'columns': ['emp_code', 'job_family', 'job_category'],
+                                   'filters': [{'column': 'job_family', 'op': 'eq', 'value': 'Finance'}]})
+    assert [(r['job_family'], r['job_category']) for r in run['rows']] == [('Finance', 'Technical')]

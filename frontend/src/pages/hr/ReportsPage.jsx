@@ -749,7 +749,7 @@ function TableReportModal({ title, spec, onClose }) {
   const [loading, setLoading] = useState(false);
   const [lookups, setLookups] = useState({ branches: [], units: [] });
   // RigoHR's filter bar on the People reports: level, job title, unit and job status, each any of several.
-  const [people, setPeople] = useState({ levels: [], designations: [], units: [], jobStatuses: [] });
+  const [people, setPeople] = useState({ levels: [], designations: [], units: [], jobStatuses: [], jobFamilies: [] });
   const [needle, setNeedle] = useState('');
   // The record and document checklists: which check columns show, the rows picked for a reminder.
   const [shown, setShown] = useState(null);
@@ -936,6 +936,12 @@ function TableReportModal({ title, spec, onClose }) {
                           ['jobLevel', 'Level', 'All levels', people.levels],
                           ['designation', 'Job title', 'All job titles', people.designations],
                           ['businessUnit', 'Unit', 'All units', people.units],
+                          [
+                            'jobFamilyId',
+                            'Job family',
+                            'Any job family',
+                            (people.jobFamilies ?? []).map((j) => ({ value: j.id, label: j.name })),
+                          ],
                           [
                             'workerCategoryId',
                             'Job status',
