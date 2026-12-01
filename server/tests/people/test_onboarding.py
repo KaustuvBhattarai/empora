@@ -79,6 +79,9 @@ def test_the_gate_holds_a_new_employee_to_the_onboarding_steps(world, joiner):
     assert api.get('/documents/mine').status_code == 200
     assert api.get(f"/people/{joiner['emp']}/profile").status_code == 200
     assert api.get('/shifts/bs-calendar').status_code == 200
+    # The address and ID steps choose the district and local body from Nepal's list.
+    places = api.get('/reference/nepal-divisions')
+    assert places.status_code == 200 and places.json()
 
 
 def test_after_submitting_the_gate_opens(world, joiner):
