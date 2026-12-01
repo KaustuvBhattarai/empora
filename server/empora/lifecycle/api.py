@@ -678,6 +678,7 @@ def resign(user: AuthUser, body: dict) -> dict:
     e = employee_in(company_id, employee_id)
     if e['status'] != Employee.Status.ACTIVE:
         raise BadRequestError('your employment has already ended')
+    b['reasonCategory'] = _exit_reason(company_id, b, required=False)
     today = npt_today()
     lwd = date.fromisoformat(b['proposedLastWorkingDay'])
     if lwd < today:
@@ -709,6 +710,14 @@ def resign(user: AuthUser, body: dict) -> dict:
         raise
     return {'id': xid, 'noticeDays': notice_days, 'shortfallDays': max(0, notice_days - diff_days(lwd, today)), 'notice': due,
             'companyNoticeDays': policy['noticeDays'], 'acceptBy': accept_by and accept_by.isoformat()}
+
+
+def _exit_reason(company_id: str, b: dict, *, required: bool) -> str | None:
+    """The exit's reason (Rigo's separation reasons, AD-13): one of the catalogue's separation reasons, by `reasonId` or
+    by its text in `reasonCategory`; while the catalogue has none, the reason as typed (or none). With `required`, HR
+    must choose one when the catalogue has any."""
+    from empora.people.event_catalogue import pick_reason
+    return pick_reason(company_id, 'separation', reason_id=b.get('reasonId'), text=b.get('reasonCategory'), required=required)
 
 
 def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None, due: dict | None = None,
@@ -800,7 +809,7 @@ def create_exit(user: AuthUser, body: dict) -> dict:
     b = plain(validate(RecordExitIn, body))
     voluntary = b['voluntary'] if 'voluntary' in b else b['kind'] in ('resignation', 'retirement')
     return hr_exit(user, company_id, b['employeeId'], kind=b['kind'], voluntary=voluntary, lwd=date.fromisoformat(b['lastWorkingDay']),
-                   reason_category=b.get('reasonCategory'), reason=b.get('reason'), template_id=b.get('templateId'),
+                   reason_category=_exit_reason(company_id, b, required=True), reason=b.get('reason'), template_id=b.get('templateId'),
                    flags={k: b.get(k) for k in ('doNotProcessPay', 'withoutSettlement', 'flagsNote')})
 
 
@@ -836,6 +845,11 @@ def update_exit(user: AuthUser, id_: str, body: dict) -> None:
     if x['status'] not in OPEN_EXIT:
         raise ConflictError(f"exit is {x['status']}")
     sets = {col: b[k] for k, col in (('reasonCategory', 'reason_category'), ('reason', 'reason')) if k in b}
+    if b.get('reasonId') or 'reasonCategory' in b:
+        # A new reason comes from the catalogue when it has separation reasons; the one already there may stay as it is.
+        was = EmployeeExit.objects.for_company(x['company_id']).filter(pk=x['id']).values_list('reason_category', flat=True).get()
+        if b.get('reasonId') or (b.get('reasonCategory') or None) != was:
+            sets['reason_category'] = _exit_reason(x['company_id'], b, required=False)
     if b.get('voluntary') is not None:
         sets['voluntary'] = b['voluntary']
     # RigoHR's separation flags (EV-5): clearing "Do not process pay" puts the person back into the next calculation.
@@ -969,8 +983,9 @@ def rehire(user: AuthUser, id_: str, body: dict) -> dict:
     keys = ('jobLevel', 'designationId', 'workerCategoryId', 'branchId', 'orgUnitId', 'workLocation', 'managerId', 'employmentType',
             'grade', 'letterNumber', 'letterDate')
     details = {k: str(b[k]) if k.endswith('Id') else b[k] for k in keys if b.get(k) not in (None, '')}
+    # The Re-Hire form has no reason (Rigo has none for Rehire), so a reason set up for rehires is not asked for here.
     out = record_career(user, x['employee_id'], {'kind': 'rehire', 'effectiveDate': b['rehireDate'], 'details': details,
-                                                  **({'note': b['note']} if b.get('note') else {})})
+                                                  **({'note': b['note']} if b.get('note') else {})}, need_reason=False)
     return out
 
 

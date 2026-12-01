@@ -131,7 +131,10 @@ class ConfirmIn(serializers.Serializer):
 
 class ResignIn(serializers.Serializer):
     proposedLastWorkingDay = IsoDateField()
-    reasonCategory = nullish_text(60)
+    # The reason: one of the separation reasons of the events and reasons catalogue (AD-13) by id or text; free text
+    # only while the catalogue has none.
+    reasonId = _nullish_uuid()
+    reasonCategory = nullish_text(200)
     reason = nullish_text(2000)
 
 
@@ -140,7 +143,8 @@ class RecordExitIn(serializers.Serializer):
     kind = serializers.ChoiceField(EXIT_KINDS)
     lastWorkingDay = IsoDateField()
     voluntary = serializers.BooleanField(required=False)
-    reasonCategory = nullish_text(60)
+    reasonId = _nullish_uuid()
+    reasonCategory = nullish_text(200)
     reason = nullish_text(2000)
     templateId = _nullish_uuid()
     # RigoHR's separation flags (EV-5).
@@ -199,7 +203,8 @@ class RehireIn(serializers.Serializer):
 class UpdateExitIn(serializers.Serializer):
     lastWorkingDay = IsoDateField(required=False)
     voluntary = serializers.BooleanField(required=False)
-    reasonCategory = nullish_text(60)
+    reasonId = _nullish_uuid()
+    reasonCategory = nullish_text(200)
     reason = nullish_text(2000)
     doNotProcessPay = serializers.BooleanField(required=False)
     withoutSettlement = serializers.BooleanField(required=False)
