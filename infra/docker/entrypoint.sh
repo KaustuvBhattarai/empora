@@ -50,6 +50,9 @@ case "$svc" in
     unset MIGRATE_DATABASE_URL GATEWAY_DATABASE_URL
     python manage.py seed_bs_calendar
     COMPANY_CODE="${COMPANY_CODE:-DEMO}"
+    # COMPANY_CODE=none: an install whose companies are all set up already. No company is created or re-seeded at
+    # start-up and no first admin is made (seeding defaults again would add default leave types to a configured company).
+    if [ "$COMPANY_CODE" != "none" ]; then
     # The company to sign in to (kept when it exists). No demo people or terminals: a published demo serial would be a
     # terminal anyone on the network could push punches for.
     python /app/scripts/django_ops.py ensure-company "$COMPANY_CODE" "${COMPANY_NAME:-$COMPANY_CODE}" >/dev/null
@@ -57,6 +60,7 @@ case "$svc" in
     if [ -n "${EMPORA_ADMIN_EMAIL:-}" ] && [ -n "${EMPORA_ADMIN_PASSWORD:-}" ] && ! python /app/scripts/django_ops.py has-user "$EMPORA_ADMIN_EMAIL"; then
       # The password stays in the environment (EMPORA_PASSWORD), never on a command line.
       EMPORA_PASSWORD="$EMPORA_ADMIN_PASSWORD" python manage.py create_admin --email "$EMPORA_ADMIN_EMAIL" --company "$COMPANY_CODE" || true
+    fi
     fi
     # The owner (support) account: created or re-provisioned from EMPORA_OWNER_EMAIL/EMPORA_OWNER_PASSWORD on every
     # start, so it cannot be removed through the app and its password can be rotated by changing the secret and
