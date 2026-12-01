@@ -92,10 +92,21 @@ def movements(cid, ids, start: date, end: date, type_ids=None) -> dict:
     return out
 
 
-def _period_table(cid, q, placed_in, start: date, end: date, name: str, *, annual: bool) -> Table:
+def _period_table(cid, q, placed_in, start: date, end: date, name: str, *, annual: bool, bounds=None) -> Table:
+    """`bounds`: {employee id: (first day, last day)} when each person has their own period (anniversary leave years); the
+    people are then those whose own period overlaps their employment, and `start`/`end` only bound the search."""
     people = _people(cid, q, placed_in, start, end)
     types = _types(cid, q)
-    move = movements(cid, [e['id'] for e in people], start, end, [t['id'] for t in types])
+    if bounds is None:
+        move = movements(cid, [e['id'] for e in people], start, end, [t['id'] for t in types])
+    else:
+        people = [e for e in people if str(e['id']) in bounds]
+        move = {}
+        groups: dict = {}
+        for e in people:
+            groups.setdefault(bounds[str(e['id'])], []).append(e['id'])
+        for (s, e_), ids in groups.items():
+            move.update(movements(cid, ids, s, e_, [t['id'] for t in types]))
     out = []
     totals = dict.fromkeys(('opening', *MOVES, 'closing'), ZERO)
     for e in people:
@@ -136,9 +147,35 @@ def leave_year_bounds(year: int | None) -> tuple[date, date, int]:
     return start, date.fromisoformat(fiscal_year(fy.start_year + 1).start_ad) - timedelta(days=1), fy.start_year
 
 
+def employee_year_bounds(mode: str, join_date, year: int | None, today: date | None = None) -> tuple[date, date, int]:
+    """One employee's leave year: (first day, last day, start year). Fiscal (Shrawan to Ashadh) for everyone, or, in an
+    anniversary company, from the BS date they joined to the day before the next anniversary; someone without a joining
+    date follows the fiscal year. `year` is the BS year the leave year starts in (default: the one running on `today`)."""
+    from empora.leave.year_end import _bs_anniversary
+    today = today or npt_today()
+    if mode != 'anniversary' or not join_date:
+        return leave_year_bounds(year)
+    jb = ad_to_bs(join_date if isinstance(join_date, date) else date.fromisoformat(str(join_date)[:10]))
+    if year is None:
+        year = ad_to_bs(today).year
+        if _bs_anniversary(jb, year) > today:
+            year -= 1
+    start = _bs_anniversary(jb, year)
+    return start, _bs_anniversary(jb, year + 1) - timedelta(days=1), year
+
+
 def annual(cid, user, q: dict, *, placed_in) -> Table:
+    from empora.leave.year_end import leave_year_mode
     start, end, year = leave_year_bounds(q.get('leaveYear'))
-    return _period_table(cid, q, placed_in, start, end, f'leave-annual-{year}', annual=True)
+    if leave_year_mode(cid) != 'anniversary':
+        return _period_table(cid, q, placed_in, start, end, f'leave-annual-{year}', annual=True)
+    # Anniversary leave years (the company's setting): each person's year runs from their joining anniversary, so the
+    # period is theirs, not one Shrawan-to-Ashadh year for everyone. The year asked for is the BS year it starts in.
+    wide_lo = date.fromisoformat(bs_month_bounds(year, 1)['startAd'])
+    wide_hi = date.fromisoformat(bs_month_bounds(year + 1, 12)['endAd'])
+    joined = dict(Employee.objects.for_company(cid).values_list('id', 'join_date'))
+    bounds = {str(i): employee_year_bounds('anniversary', j, year, None)[:2] for i, j in joined.items()}
+    return _period_table(cid, q, placed_in, wide_lo, wide_hi, f'leave-annual-{year}-anniversary', annual=True, bounds=bounds)
 
 
 def _range(q: dict) -> tuple[date, date]:
