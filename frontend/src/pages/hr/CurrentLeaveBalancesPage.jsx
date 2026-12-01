@@ -133,6 +133,7 @@ export default function CurrentLeaveBalancesPage() {
             nowrap: true,
             render: (r) => (
               <UnstyledButton
+                style={{ textAlign: 'right' }}
                 onClick={() => setOpen({ row: r, typeId: t.id })}
                 aria-label={`${t.name} balance of ${r.name_en}: ${plainDays(r[`c_${t.code}`])}`}
               >

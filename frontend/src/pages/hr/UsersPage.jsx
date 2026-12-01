@@ -677,11 +677,19 @@ export default function UsersPage() {
                   ),
               },
               { key: 'branch', header: 'Branch', sortValue: (u) => u.branch, render: (u) => u.branch ?? '—' },
-              { key: 'phone', header: 'Phone', nowrap: true, sortValue: (u) => u.phone, render: (u) => u.phone ?? '—' },
+              {
+                key: 'phone',
+                header: 'Phone',
+                nowrap: true,
+                defaultHidden: true,
+                sortValue: (u) => u.phone,
+                render: (u) => u.phone ?? '—',
+              },
               {
                 key: 'pwchanged',
                 header: 'Password changed',
                 nowrap: true,
+                defaultHidden: true,
                 sortValue: (u) => u.password_changed_at,
                 sortFirst: 'desc',
                 render: (u) => (
