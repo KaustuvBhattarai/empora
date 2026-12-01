@@ -30,6 +30,7 @@ urlpatterns = [
     path('', include(('empora.shifts.urls', 'shifts'))),
     path('', include(('empora.regularisation.urls', 'regularisation'))),
     path('', include(('empora.documents.urls', 'documents'))),
+    path('', include(('empora.esign.urls', 'esign'))),
     path('', include(('empora.hiring.urls', 'hiring'))),
     path('', include(('empora.careers.urls', 'careers'))),
     path('', include(('empora.tasks.urls', 'tasks'))),

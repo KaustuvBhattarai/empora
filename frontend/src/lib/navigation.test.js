@@ -103,12 +103,20 @@ describe('visibleNav per role', () => {
       'my-pay',
       'my-claims',
       'growth',
+      'documents',
       'tasks',
       'ask-hr',
       'directory',
       'engage',
     ]);
     expect(menu(ROLE.employee).engage).toEqual(['/engage', '/engage/surveys']);
+    // Documents: their own, the company's shared ones and signing; sending for signing is HR's.
+    expect(menu(ROLE.employee).documents).toEqual([
+      '/me/profile/documents',
+      '/me/profile/documents/shared',
+      '/me/profile/sign',
+      '/me/profile/signature',
+    ]);
   });
 
   it('adds the team pages for a manager, without the attendance-admin ones', () => {
@@ -148,6 +156,14 @@ describe('visibleNav per role', () => {
     // Filing a grievance needs an employee record (the server refuses otherwise), so HR without one is not offered it.
     expect(m['ask-hr']).toEqual(['/me/help']);
     expect(m.employees).toContain('/relations/kye');
+    // Documents: only Signing (what the company sent); their own documents need an employee record.
+    expect(m.documents).toEqual(['/me/profile/sign']);
+    expect(m.employees).not.toContain('/employees/signatures');
+    // Signing is for those who sign (an employee record) or send (HR); an executive without a record has nothing there.
+    expect(canOpen('/me/profile/sign?folder=waiting', ROLE.hr)).toBe(true);
+    expect(canOpen('/me/profile/sign', ROLE.executive)).toBe(false);
+    expect(canOpen('/me/profile/sign', ctxFor(['executive'], { employee: true }))).toBe(true);
+    expect(canOpen('/me/profile/sign', ctxFor(['hr'], { featureOn: (f) => f !== 'documents' }))).toBe(false);
     expect(m['attendance-setup']).toEqual([
       '/settings/shifts',
       '/settings/devices',

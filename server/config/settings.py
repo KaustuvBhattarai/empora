@@ -192,6 +192,7 @@ INSTALLED_APPS = [
     'empora.shifts',
     'empora.regularisation',
     'empora.documents',
+    'empora.esign',
     'empora.hiring',
     'empora.careers',
     'empora.tasks',

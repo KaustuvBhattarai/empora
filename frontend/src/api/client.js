@@ -83,6 +83,7 @@ export function normalizeError(status, data) {
  * One API call. `opts`:
  * - `headers`: extra request headers;
  * - `raw`: answer the body as text;
+ * - `blob`: answer {blob, headers} (a PDF and its response headers); an error answer is still read as JSON;
  * - `background`: a refresh the person did not ask for (it does not keep the session open);
  * - `timeout`: milliseconds before giving up (reads default to READ_TIMEOUT_MS, writes to none; 0 for none);
  * - `signal`: an AbortSignal of the caller's own.
@@ -123,6 +124,7 @@ export async function api(method, path, body, opts = {}) {
     if (!res.ok) throw new ApiError(res.status, await res.text());
     return await res.text();
   }
+  if (opts.blob && res.ok) return { blob: await res.blob(), headers: res.headers };
   const text = await res.text();
   let data;
   try {

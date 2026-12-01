@@ -1,10 +1,11 @@
 import { Button, Group, Modal, Paper, Stack, Text } from '@mantine/core';
 import { IconFileDescription, IconMailPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
@@ -34,7 +35,7 @@ function PageReader({ policy, onClose }) {
 }
 
 /** Organization resources addressed to me: open, read, acknowledge. Unacknowledged ones come first. */
-function MyPolicies() {
+export function MyPolicies() {
   const q = useQuery(() => docsApi.policies(), []);
   const [busy, setBusy] = useState(null);
   const [opened, setOpened] = useState(new Set());
@@ -54,7 +55,8 @@ function MyPolicies() {
       setOpened((s) => new Set(s).add(target.id));
     }
   }, [target?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!list.length) return null;
+  if (!list.length)
+    return q.loading ? null : <EmptyState title="Nothing shared with you yet" hint="Policies and documents the company shares with you appear here." />;
   const ack = async (p) => {
     setBusy(p.id);
     try {
@@ -147,9 +149,13 @@ function MyPolicies() {
   );
 }
 
-/** Profile → Documents & letters: my documents, letters from HR, letter requests and company policies. */
+/** Documents → My documents: my documents, letters from HR and letter requests. Company policies are under
+ * Documents → Company documents (SharedDocumentsPage). */
 export default function MyDocumentsPage() {
   const { user } = useAuth();
+  // Links to a company resource (onboarding tasks, e-mails: /me/profile/documents?resource=<id>) now open it under
+  // Company documents.
+  const [params] = useSearchParams();
   const letters = useQuery(() => docsApi.letters(), []);
   const reqs = useQuery(() => docsApi.requests(), []);
   const [asking, setAsking] = useState(false);
@@ -157,9 +163,9 @@ export default function MyDocumentsPage() {
   const open = (reqs.data?.requests ?? [])
     .filter((r) => r.status === 'pending' || r.status === 'approved' || r.status === 'rejected')
     .slice(0, 6);
+  if (params.get('resource')) return <Navigate to={`/me/profile/documents/shared?${params.toString()}`} replace />;
   return (
     <Stack gap="xl">
-      <MyPolicies />
       <div>
         <SectionTitle>My documents</SectionTitle>
         <EmployeeDocuments employeeId={user?.employeeId ?? null} mode="self" />

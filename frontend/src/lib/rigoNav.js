@@ -224,7 +224,7 @@ function firstOpen(entries, ctx) {
   return e ? e.item.href : null;
 }
 
-/** Breadcrumbs for a page in the HR menu: the module, then the group (Rigo's heading). Null when not in the menu. */
+/** Breadcrumbs for a page in the HR menu: the module, then the group (Rigo's heading). Null when not in the menu, or none open. */
 export function rigoBreadcrumbs(pathname, search, ctx) {
   const at = rigoEntryAt(pathname, search);
   if (!at) return null;
@@ -242,7 +242,8 @@ export function rigoBreadcrumbs(pathname, search, ctx) {
     );
     if (groupTo) crumbs.push({ label, to: groupTo });
   }
-  return crumbs;
+  // None this person can follow (an employee on Signing, which the HR menu also links to): the page's own trail.
+  return crumbs.length ? crumbs : null;
 }
 
 /** Every item this person can open, for the command palette (searchable by Rigo's names). */
