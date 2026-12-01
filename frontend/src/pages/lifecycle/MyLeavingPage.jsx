@@ -1,9 +1,11 @@
 import { Button, Divider, Group, Paper, Select, Stack, Text, Textarea } from '@mantine/core';
 import { IconDoorExit } from '@tabler/icons-react';
 import { useState } from 'react';
-import { lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
+import { lifecycle } from '../../api/lifecycle';
+import { people } from '../../api/people';
 import { DateField } from '../../components/BsDatePicker';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { reasonTexts } from '../../lib/careerEvents';
 import { addDays, fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -17,6 +19,9 @@ export function Leaving() {
   const assets = useQuery(() => lifecycle.myAssets(), []);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
+  // The company's separation reasons (the events and reasons catalogue, AD-13); none set up: the select is left out.
+  const exitReasons = useQuery(() => people.eventReasons({ kind: 'separation' }), [], { enabled: !!form });
+  const reasonChoices = reasonTexts(exitReasons.data?.reasons);
   const policy = q.data?.policy;
   // The Labour Act's notice for this person's length of service (Sec 144), when the rule is in force; else the company's.
   const notice = q.data?.notice ?? null;
@@ -148,13 +153,15 @@ export function Leaving() {
                   This meets the Labour Act's notice but is shorter than the {policy.noticeDays} days the company asks for.
                 </Text>
               ) : null}
-              <Select
-                label="Main reason (optional)"
-                clearable
-                value={form.reasonCategory}
-                onChange={(v) => setForm({ ...form, reasonCategory: v })}
-                data={RESIGN_REASONS}
-              />
+              {reasonChoices.length ? (
+                <Select
+                  label="Main reason (optional)"
+                  clearable
+                  value={form.reasonCategory}
+                  onChange={(v) => setForm({ ...form, reasonCategory: v })}
+                  data={reasonChoices}
+                />
+              ) : null}
               <Textarea
                 label="Anything you want to add (optional)"
                 value={form.reason}

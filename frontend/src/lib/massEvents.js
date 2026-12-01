@@ -15,8 +15,13 @@ export const KINDS = [
   { value: 'grade_change', label: 'Grade change', category: 'position' },
   { value: 'employment_type_change', label: 'Employment type change', category: 'position' },
   { value: 'confirmation', label: 'Confirmation', category: 'position' },
+  { value: 'level_change', label: 'Level change', category: 'position' },
+  { value: 'functional_title_change', label: 'Functional title change', category: 'position' },
+  { value: 'status_change', label: 'Status change', category: 'position' },
   { value: 'transfer', label: 'Transfer', category: 'transfer' },
   { value: 'manager_change', label: 'Manager change', category: 'transfer' },
+  { value: 'unit_transfer', label: 'Unit transfer', category: 'transfer' },
+  { value: 'location_transfer', label: 'Location transfer', category: 'transfer' },
 ];
 
 /** The values a row of each event takes (the same as the single event's form). */
@@ -28,6 +33,11 @@ const FIELDS = {
   confirmation: [],
   transfer: ['branchId', 'orgUnitId', 'managerId'],
   manager_change: ['managerId'],
+  level_change: ['jobLevel'],
+  functional_title_change: ['functionalTitle'],
+  status_change: ['workerCategoryId'],
+  unit_transfer: ['businessUnit'],
+  location_transfer: ['workLocation'],
 };
 
 const STATUS = {
@@ -111,4 +121,23 @@ export function rowMessages(issues, rows) {
 /** Whether the header is complete enough to save: an event and a date. */
 export function canSave(f) {
   return !!f.kind && !!f.effectiveDate;
+}
+
+/**
+ * The reason of a mass event as the catalogue offers it (AD-13): the choices for the event, which one the saved text
+ * is, and whether one must be chosen before submitting (the event has reasons). Without reasons it is typed.
+ */
+export function batchReason(f, reasons) {
+  const options = (reasons ?? []).filter((r) => r.active !== false).map((r) => ({ value: r.id, label: r.text }));
+  const text = (f.reason ?? '').trim().toLowerCase();
+  return {
+    options,
+    required: options.length > 0,
+    selected: options.find((o) => o.label.trim().toLowerCase() === text)?.value ?? null,
+  };
+}
+
+/** Whether a mass event can be submitted: saveable, with employees and, when the event has reasons, one chosen. */
+export function canSubmit(f, reason) {
+  return canSave(f) && f.rows.length > 0 && (!reason?.required || !!reason.selected);
 }

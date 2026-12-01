@@ -33,4 +33,9 @@ describe('events and history (CH-6)', () => {
     expect(categoryOfKind('manager_change')).toBe('transfer');
     expect(categoryOfKind('rehire')).toBe('other');
   });
+
+  it("files Rigo's level, title, status, unit and location events under its categories (AD-13)", () => {
+    expect(['level_change', 'functional_title_change', 'status_change'].map(categoryOfKind)).toEqual(['position', 'position', 'position']);
+    expect(['unit_transfer', 'location_transfer'].map(categoryOfKind)).toEqual(['transfer', 'transfer']);
+  });
 });

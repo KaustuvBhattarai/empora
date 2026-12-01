@@ -24,7 +24,7 @@ import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
 import { Drawer } from '@/components/Panel';
 import { IconAlertTriangle, IconDots, IconFilterOff, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { EXIT_KIND_LABEL, lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
+import { EXIT_KIND_LABEL, lifecycle } from '../../api/lifecycle';
 import { people } from '../../api/people';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -36,6 +36,7 @@ import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
+import { reasonTexts } from '../../lib/careerEvents';
 import { exitCsvName, exitFiltered, exitListParams, EXIT_TABS, exitTab, PAY_PERIODS, periodStatus, tabLabel } from '../../lib/exitList';
 import { addDays, fmtAd, plural, todayNpt } from '../../lib/format';
 import { canRehire, rehireStatus } from '../../lib/rehire';
@@ -573,6 +574,9 @@ function ExitsList() {
   const [rehire, setRehire] = useState(null);
   const [rec, setRec] = useState(null);
   const [confirmRec, setConfirmRec] = useState(false);
+  // The separation reasons of the events and reasons catalogue (AD-13): with any, one must be chosen; else it is typed.
+  const exitReasons = useQuery(() => people.eventReasons({ kind: 'separation' }), [], { enabled: !!rec });
+  const reasonChoices = reasonTexts(exitReasons.data?.reasons);
   useEffect(() => {
     if (!f.record) return;
     setRec({ ...NEW_EXIT, employeeId: f.record });
@@ -1030,13 +1034,23 @@ function ExitsList() {
                 data={Object.keys(EXIT_KIND_LABEL).map((k) => ({ value: k, label: EXIT_KIND_LABEL[k] }))}
               />
               <DateField label="Last working day" value={rec.lwd} onChange={(v) => setRec({ ...rec, lwd: v })} required />
-              <Select
-                label="Main reason"
-                clearable
-                value={rec.reasonCategory}
-                onChange={(v) => setRec({ ...rec, reasonCategory: v })}
-                data={[...RESIGN_REASONS, 'Performance', 'Misconduct', 'Redundancy', 'Contract ended']}
-              />
+              {reasonChoices.length ? (
+                <Select
+                  label="Reason"
+                  required
+                  searchable
+                  value={rec.reasonCategory}
+                  onChange={(v) => setRec({ ...rec, reasonCategory: v })}
+                  data={reasonChoices}
+                />
+              ) : (
+                <TextInput
+                  label="Reason"
+                  maxLength={200}
+                  value={rec.reasonCategory ?? ''}
+                  onChange={(e) => setRec({ ...rec, reasonCategory: e.currentTarget.value || null })}
+                />
+              )}
               <Switch
                 label="Voluntary (the employee chose to leave)"
                 mt={{ sm: 30 }}
@@ -1075,7 +1089,10 @@ function ExitsList() {
               <Button variant="default" onClick={() => setRec(null)}>
                 Cancel
               </Button>
-              <Button disabled={!rec.employeeId || !rec.lwd} onClick={() => setConfirmRec(true)}>
+              <Button
+                disabled={!rec.employeeId || !rec.lwd || (reasonChoices.length > 0 && !rec.reasonCategory)}
+                onClick={() => setConfirmRec(true)}
+              >
                 Record exit
               </Button>
             </Group>

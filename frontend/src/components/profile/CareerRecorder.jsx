@@ -1,7 +1,8 @@
 import { Button, Group, NumberInput, Select, Stack, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { people } from '../../api/people';
-import { approvalTypeFor } from '../../lib/careerEvents';
+import { workforce } from '../../api/workforce';
+import { approvalTypeFor, CHANGE_FIELDS, eventReady, listChoices, reasonField } from '../../lib/careerEvents';
 import { categoryOfKind, EVENT_CATEGORIES, kindsIn } from '../../lib/eventsHistory';
 import { useFeatures } from '../../lib/features';
 import { fmtAd, todayNpt } from '../../lib/format';
@@ -22,6 +23,11 @@ const KINDS = [
   { value: 'grade_change', label: 'Grade change', hint: 'Change of grade only.' },
   { value: 'manager_change', label: 'Manager change', hint: 'Report to someone else.' },
   { value: 'employment_type_change', label: 'Employment type change', hint: 'E.g. from contract to regular.' },
+  { value: 'level_change', label: 'Level change', hint: 'Move to another level.' },
+  { value: 'functional_title_change', label: 'Functional title change', hint: 'A new functional title; the job title stays.' },
+  { value: 'status_change', label: 'Status change', hint: 'A new job status, e.g. from contract to permanent.' },
+  { value: 'unit_transfer', label: 'Unit transfer', hint: 'Move to another unit.' },
+  { value: 'location_transfer', label: 'Location transfer', hint: 'Move to another work location.' },
   {
     value: 'salary_revision',
     label: 'Salary revision note',
@@ -48,6 +54,42 @@ const SEPARATION = [
 ];
 
 /**
+ * The one value of a level, functional title, status, unit or location change (AD-13): picked from its list under
+ * Org structure, or typed while that list is empty; the job status is a worker category.
+ */
+function ChangeField({ kind, value, onChange }) {
+  const field = CHANGE_FIELDS[kind];
+  const list = useQuery(() => people.listItems(field.list), [field.list], { enabled: !!field.list });
+  const categories = useQuery(() => workforce.categories(), [], { enabled: field.key === 'workerCategoryId' });
+  if (field.key === 'workerCategoryId') {
+    return (
+      <Select
+        label={field.label}
+        required
+        searchable
+        data={(categories.data?.categories ?? []).filter((c) => c.active).map((c) => ({ value: c.id, label: c.name_en }))}
+        value={value ?? null}
+        onChange={onChange}
+        nothingFoundMessage="Add job statuses under Workforce setup"
+      />
+    );
+  }
+  const choices = field.list ? listChoices(list.data?.items) : [];
+  if (choices.length) {
+    return <Select label={field.label} required searchable data={choices} value={value ?? null} onChange={onChange} />;
+  }
+  return (
+    <TextInput
+      label={field.label}
+      required
+      maxLength={field.key === 'jobLevel' ? 80 : 120}
+      value={value ?? ''}
+      onChange={(e) => onChange(e.currentTarget.value)}
+    />
+  );
+}
+
+/**
  * HR's form for a career change (promotion, transfer, confirmation, separation...), effective from a date: a date
  * ahead is scheduled and applied on that day. Open while `kind` is set (the kind to start on); `onSaved` runs after the
  * server accepts it, `onClose` when the form should close. Without `employeeId` it starts with an employee picker (the
@@ -66,8 +108,12 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
   const who = employeeId ?? form?.employeeId;
   const setD = (k, v) => setForm((f) => f && { ...f, details: { ...f.details, [k]: v === null || v === '' ? undefined : v } });
 
+  const k = form?.kind;
+  // The reasons the catalogue offers for this event (AD-13): with any, one must be chosen (CH-6); without, it is typed.
+  const reasons = useQuery(() => people.eventReasons({ kind: k }), [k], { enabled: !!k });
+  const reason = reasonField(k, reasons.data?.reasons);
   const save = async () => {
-    if (!form?.effectiveDate || !who) return;
+    if (!eventReady(form, who, reason)) return;
     setBusy(true);
     try {
       const details = Object.fromEntries(Object.entries(form.details).filter(([, v]) => v !== undefined));
@@ -96,10 +142,6 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
     }
   };
 
-  const k = form?.kind;
-  // The reasons the catalogue offers for this event (AD-13); without any, the reason is typed.
-  const reasons = useQuery(() => people.eventReasons({ kind: k }), [k], { enabled: !!k });
-  const reasonOptions = (reasons.data?.reasons ?? []).map((r) => ({ value: r.id, label: r.text }));
   // A separation with the lifecycle module on is an exit, which takes no document here.
   const asExit = k === 'separation' && exitsOn;
   const chain = form ? approvalTypeFor(k, form.details, policy.data?.policy?.makerChecker) : null;
@@ -196,6 +238,9 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
               onChange={(v) => setD('employmentType', v)}
             />
           ) : null}
+          {CHANGE_FIELDS[k] ? (
+            <ChangeField kind={k} value={form.details[CHANGE_FIELDS[k].key]} onChange={(v) => setD(CHANGE_FIELDS[k].key, v)} />
+          ) : null}
           {k === 'salary_revision' ? (
             <NumberInput
               label="Change (%)"
@@ -214,15 +259,16 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
               onChange={(v) => setD('separationType', v)}
             />
           ) : null}
-          {k !== 'note' && reasonOptions.length ? (
+          {reason.mode === 'select' ? (
             <Select
               label="Reason"
-              clearable
-              data={reasonOptions}
+              required
+              searchable
+              data={reason.options}
               value={form.details.reasonId ?? null}
               onChange={(v) => setD('reasonId', v)}
             />
-          ) : k !== 'note' ? (
+          ) : reason.mode === 'text' ? (
             <TextInput
               label="Reason"
               value={form.details.reason ?? ''}
@@ -251,7 +297,7 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
             <Button variant="default" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={save} loading={busy} disabled={!form.effectiveDate || !who}>
+            <Button onClick={save} loading={busy} disabled={!eventReady(form, who, reason)}>
               {chain ? 'Create and send' : 'Save'}
             </Button>
           </Group>

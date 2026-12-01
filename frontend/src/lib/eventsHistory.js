@@ -27,9 +27,18 @@ export const EVENT_CATEGORIES = [
   {
     value: 'position',
     label: 'Position change',
-    kinds: ['promotion', 'confirmation', 'designation_change', 'grade_change', 'employment_type_change'],
+    kinds: [
+      'promotion',
+      'confirmation',
+      'designation_change',
+      'grade_change',
+      'employment_type_change',
+      'level_change',
+      'functional_title_change',
+      'status_change',
+    ],
   },
-  { value: 'transfer', label: 'Transfer', kinds: ['transfer', 'manager_change'] },
+  { value: 'transfer', label: 'Transfer', kinds: ['transfer', 'manager_change', 'unit_transfer', 'location_transfer'] },
   { value: 'pay', label: 'Pay change', kinds: ['salary_revision'] },
   { value: 'other', label: 'Other', kinds: ['separation', 'rehire', 'note'] },
 ];
