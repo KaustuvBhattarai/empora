@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 import { leave as leaveApi, settings as settingsApi } from '../../api';
 import { attendanceTools } from '../../api/attendanceTools';
 import { useAuth } from '../../auth/AuthProvider';
+import { CompanyLogoField } from '../../components/CompanyLogoField';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { LateReminderSettings } from '../../components/LateReminderSettings';
@@ -382,6 +383,31 @@ function AttendanceRules({ value, onSaved }) {
  * can be changed only by an administrator, and switching it off needs a reason, which is recorded and sent to the
  * other administrators.
  */
+/** The company's own logo (AD-26): the same field as Group > Companies; saving keeps the rest of the profile. */
+function CompanyLogoSettings({ value, onSaved }) {
+  const { hasRole } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const save = async (logo) => {
+    setBusy(true);
+    try {
+      const body = {};
+      for (const [k, v] of Object.entries({ ...value, ...logo })) if (v !== '' && v !== undefined) body[k] = v;
+      await settingsApi.put('company.profile', body);
+      toast.ok(logo.logoDataUrl ? 'Logo saved.' : 'Logo removed.');
+      onSaved();
+    } catch (ex) {
+      toast.err(ex);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack gap="xs" mb="lg">
+      <CompanyLogoField value={value} onChange={save} disabled={busy || !hasRole('admin', 'hr')} />
+    </Stack>
+  );
+}
+
 function GenericSettings({ settingKey, title, description, value, fields, onSaved }) {
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
@@ -867,6 +893,7 @@ export default function SettingsPage() {
           ) : null}
         </Tabs.Panel>
         <Tabs.Panel value="company" pt="lg">
+          {q.data ? <CompanyLogoSettings value={val('company.profile')} onSaved={reload} /> : null}
           {q.data ? (
             <GenericSettings
               settingKey="company.profile"

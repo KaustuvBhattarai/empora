@@ -39,3 +39,17 @@ describe('employee list filters (CH-4)', () => {
     expect(statusOf({ status: 'exited', retired: false })).toBe('exited');
   });
 });
+
+describe('job architecture filters (AD-11)', () => {
+  it('sends the job family and the level mismatch only when set', () => {
+    expect(listParams({ ...DEFAULTS }, '', 25)).not.toHaveProperty('levelMismatch');
+    const p = listParams({ ...DEFAULTS, jobFamilyId: 'f1', levelMismatch: 'true' }, '', 25);
+    expect(p.jobFamilyId).toBe('f1');
+    expect(p.levelMismatch).toBe('true');
+    expect(listParams({ ...DEFAULTS, levelMismatch: 'no' }, '', 25)).not.toHaveProperty('levelMismatch');
+  });
+
+  it('counts the mismatch filter under More filters, the family is in the main bar', () => {
+    expect(moreInUse({ ...DEFAULTS, jobFamilyId: 'f1', levelMismatch: 'true' })).toBe(1);
+  });
+});

@@ -44,6 +44,11 @@ function PersonTile({ p, onOpen }) {
             <Text size="xs" c="dimmed">
               {p.designation ?? '—'}
             </Text>
+            {p.functional_title ? (
+              <Text size="xs" c="dimmed">
+                {p.functional_title}
+              </Text>
+            ) : null}
             <Text size="xs" c="dimmed">
               {[p.unit_name, p.branch_name].filter(Boolean).join(' · ') || ' '}
             </Text>
@@ -252,6 +257,9 @@ export default function PeopleDirectoryPage() {
                   ),
                 },
                 { key: 'job', header: 'Job title', render: (p) => p.designation ?? '—' },
+                ...(shown.some((p) => p.functional_title)
+                  ? [{ key: 'functional', header: 'Functional title', render: (p) => p.functional_title ?? '—' }]
+                  : []),
                 { key: 'unit', header: 'Department', render: (p) => p.unit_name ?? '—' },
                 { key: 'branch', header: 'Branch', render: (p) => p.branch_name ?? '—' },
                 { key: 'manager', header: 'Manager', render: (p) => p.manager_name ?? '—' },

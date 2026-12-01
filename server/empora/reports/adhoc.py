@@ -539,6 +539,12 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'level_rank': C('Level rank', field('job_level_ref__rank'), 'number', 'Job'),
             'job_level_since': C('Level since', field('job_level_since'), 'date', 'Job'),
             'functional_title': C('Functional title', field('functional_title'), 'text', 'Job'),
+            # Job architecture (AD-11): the family and category of the person's job title (group or filter by them).
+            'job_family': C('Job family', field('designation_ref__job_family__name_en'), 'text', 'Job'),
+            'job_category': C('Job title category', lambda c: Case(
+                *(When(**{c.e + 'designation_ref__category': v}, then=Value(label)) for v, label in
+                  (('administration', 'Administration'), ('technical', 'Technical'))),
+                default=Value(None), output_field=TextField()), 'text', 'Job'),
             'join_date': C('Join date', field('join_date'), 'date', 'Job'),
             'service_years': C('Years of service', years_between(field('join_date')), 'number', 'Job'),
             'confirmed_on': C('Confirmed on', field('confirmed_on'), 'date', 'Job'),
@@ -895,7 +901,7 @@ OPTIONS: dict[str, Any] = {
     'blood_group': _codes(Employee.BloodGroup.choices),
     'regime': lambda c: [k.upper() for k, _ in Employee.Regime.choices],
     **{k: DISTINCT for k in (
-        'job_level', 'grade', 'functional_title', 'business_unit', 'cluster', 'work_location', 'nationality', 'province',
+        'job_level', 'job_family', 'job_category', 'grade', 'functional_title', 'business_unit', 'cluster', 'work_location', 'nationality', 'province',
         'district', 'permanent_local_body', 'temporary_province', 'temporary_district', 'temporary_local_body',
         'branch_province', 'branch_district', 'citizenship_district', 'licence_category', 'manager',
         # the other datasets

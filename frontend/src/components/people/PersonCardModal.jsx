@@ -39,6 +39,11 @@ export function PersonCardModal({ id, onClose }) {
               <Text size="sm" c="dimmed">
                 {[p.designation, p.unit_name].filter(Boolean).join(', ') || '—'}
               </Text>
+              {p.functional_title ? (
+                <Text size="sm" c="dimmed">
+                  {p.functional_title}
+                </Text>
+              ) : null}
               {p.status !== 'active' ? (
                 <Badge size="sm" color="gray" variant="light" mt={4}>
                   Left the company

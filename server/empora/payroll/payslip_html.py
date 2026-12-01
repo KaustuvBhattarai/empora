@@ -46,8 +46,11 @@ def render_payslip_html(v: dict) -> str:
     # A projected BS month (no official source for its length yet; empora/core/bs_months.py) says so on the payslip.
     projected = ('<div class="muted">Projected BS month: its dates are not official yet</div>'
                  if v['period'].get('projected') else '')
+    co = v['company']
+    company_lines = ''.join(f'<div class="muted">{esc(t)}</div>' for t in (
+        co.get('address'), f"Registration no. {co['registrationNo']}" if co.get('registrationNo') else None) if t)
     return (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Payslip {esc(e['code'])} {esc(period)}</title>\n<style>\n{CSS}\n</style></head><body>\n"
-            f"<div class=\"hdr\"><div><h1>{esc(v['company']['nameEn'])}</h1><div class=\"sub\">Payslip</div></div>\n"
+            f"<div class=\"hdr\"><div><h1>{esc(v['company']['nameEn'])}</h1>{company_lines}<div class=\"sub\">Payslip</div></div>\n"
             f"<div class=\"period\"><div class=\"sub\">Pay period</div><b>{esc(period)}</b><div class=\"muted\">{esc(bs_label(v['period']['startAd']))} to {esc(bs_label(v['period']['endAd']))}</div>{projected}</div></div>\n"
             '<div class="meta">\n'
             f"<div><span>Employee</span>{esc(e['nameEn'])} ({esc(e['code'])})</div>\n"

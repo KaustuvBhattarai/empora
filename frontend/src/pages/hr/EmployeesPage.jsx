@@ -1,9 +1,24 @@
-import { Button, Group, Input, Modal, Pill, Popover, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import {
+  Button,
+  Checkbox,
+  Group,
+  Input,
+  Modal,
+  Pill,
+  Popover,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
 import { IconAdjustmentsHorizontal, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employees as empApi } from '../../api';
+import { jobArchitecture } from '../../api/admin';
 import { people } from '../../api/people';
 import { workforce } from '../../api/workforce';
 import { DataTable } from '../../components/DataTable';
@@ -84,6 +99,7 @@ export default function EmployeesPage() {
   const levels = useQuery(() => people.listItems('levels'), []);
   const bizUnits = useQuery(() => people.listItems('business-units'), []);
   const locations = useQuery(() => people.listItems('locations'), []);
+  const families = useQuery(() => jobArchitecture.families(), []);
   const categories = useQuery(() => workforce.categories(), []);
   const suppliers = useQuery(() => workforce.contractors(), []);
   const designations = [...new Set((structure.data?.designations ?? []).map((x) => x.name_en))].sort();
@@ -92,6 +108,8 @@ export default function EmployeesPage() {
     businessUnit: listOptions(bizUnits.data?.items, f.businessUnit),
     workLocation: listOptions(locations.data?.items, f.workLocation),
     designation: [...(f.designation && !designations.includes(f.designation) ? [f.designation] : []), ...designations],
+    jobFamilyId: (families.data?.items ?? []).map((x) => ({ value: x.id, label: x.name_en })),
+    levelMismatch: [{ value: 'true', label: 'Yes' }],
     workerCategoryId: [...(categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en })), ...JOB_STATUS_EXTRA],
     contractorId: (suppliers.data?.contractors ?? []).map((c) => ({ value: c.id, label: c.name })),
     province: PROVINCES,
@@ -226,6 +244,7 @@ export default function EmployeesPage() {
         />
         {filterSelect('jobLevel', 'Level')}
         {filterSelect('designation', 'Job title', { base: 'calc(50% - 6px)', xs: 220 })}
+        {filterSelect('jobFamilyId', 'Job family')}
         {filterSelect('workerCategoryId', 'Job status')}
         <Popover position="bottom-start" shadow="md" trapFocus returnFocus withinPortal width={420}>
           <Popover.Target>
@@ -243,6 +262,12 @@ export default function EmployeesPage() {
               {filterSelect('civilStatus', 'Marital status', '100%')}
               {filterText('cluster', 'Cluster')}
               {filterText('functionalTitle', 'Functional title')}
+              <Checkbox
+                label="Level doesn't match title"
+                description="The level is not one of the job title's levels"
+                checked={f.levelMismatch === 'true'}
+                onChange={(e) => setF({ levelMismatch: e.currentTarget.checked ? 'true' : '' })}
+              />
             </SimpleGrid>
           </Popover.Dropdown>
         </Popover>

@@ -1479,6 +1479,14 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
     return row, lines
 
 
+def payslip_company(company_id: str, row: dict) -> dict:
+    """The company block of a payslip (AD-26): its name, postal address and registration number, from the company profile."""
+    from empora.company_settings.address import full_address
+    profile = get_setting(company_id, 'company.profile', {}) or {}
+    return {'nameEn': row['company_en'], 'nameNe': row['company_ne'], 'address': full_address(profile),
+            'registrationNo': (profile.get('registrationNo') or '').strip() or None}
+
+
 def payslip_detail(user: AuthUser, id_: str) -> dict:
     row, lines = load_payslip(user, id_)
     rest = {k: v for k, v in row.items() if k not in ('pan_enc', 'inputs_snapshot')}
@@ -1488,7 +1496,7 @@ def payslip_detail(user: AuthUser, id_: str) -> dict:
     changes = ([{k: c[k] for k in keep} for c in approved_rows(_cid(user), from_=str(row['start_ad']), to=str(row['end_ad']),
                                                                employee_ids=[str(row['employee_id'])])]
                if row.get('start_ad') and row.get('employee_id') else [])
-    return {'payslip': rest, 'lines': lines, 'tax': ((row.get('inputs_snapshot') or {}).get('result') or {}).get('tax'),
+    return {'payslip': rest, 'company': payslip_company(_cid(user), row), 'lines': lines, 'tax': ((row.get('inputs_snapshot') or {}).get('result') or {}).get('tax'),
             'payChanges': changes}
 
 
@@ -1507,7 +1515,7 @@ def payslip_html(user: AuthUser, id_: str) -> str:
     pan = field_cipher().decrypt(bytes(row['pan_enc']), f"employee:{row['employee_id']}:pan") if row['pan_enc'] is not None else None
     ytd = row.get('ytd') or {}
     return render_payslip_html({
-        'company': {'nameEn': row['company_en'], 'nameNe': row['company_ne']}, 'payslipId': row['id'], 'numerals': numerals,
+        'company': payslip_company(_cid(user), row), 'payslipId': row['id'], 'numerals': numerals,
         'employee': {'code': row['emp_code'], 'nameEn': row['name_en'], 'nameNe': row['name_ne'], 'designation': row['designation'],
                      'department': row['department'], 'panMasked': f'*****{pan[-4:]}' if pan else None,
                      'ssfMasked': f"*******{str(row['ssf_id'])[-4:]}" if row['ssf_id'] else None,

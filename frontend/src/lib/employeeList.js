@@ -15,11 +15,13 @@ export const EXTRA_FILTERS = [
   { key: 'cluster', label: 'Cluster' },
   { key: 'contractorId', label: 'Outsourced company' },
   { key: 'functionalTitle', label: 'Functional title' },
+  { key: 'jobFamilyId', label: 'Job family' },
+  { key: 'levelMismatch', label: "Level doesn't match title" },
   { key: 'gender', label: 'Gender' },
   { key: 'civilStatus', label: 'Marital status' },
 ];
 /** The ones in the main filter bar; the rest are under "More filters". */
-export const MAIN_FILTERS = ['jobLevel', 'designation', 'workerCategoryId'];
+export const MAIN_FILTERS = ['jobLevel', 'designation', 'jobFamilyId', 'workerCategoryId'];
 
 export const DEFAULTS = {
   search: '',
@@ -68,7 +70,9 @@ export function listParams(f, search, pageSize) {
   for (const k of DATE_KEYS) if (ISO.test(f[k] ?? '')) p[k] = f[k];
   for (const { key } of EXTRA_FILTERS) {
     const v = String(f[key] ?? '').trim();
-    if (v) p[key] = v;
+    if (key === 'levelMismatch') {
+      if (v === 'true') p[key] = 'true';
+    } else if (v) p[key] = v;
   }
   if (JOB_STATUS_EXTRA.some((x) => x.value === p.workerCategoryId)) {
     p.jobStatus = p.workerCategoryId;
