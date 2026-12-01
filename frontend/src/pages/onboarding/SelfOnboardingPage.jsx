@@ -317,6 +317,8 @@ export default function SelfOnboardingPage() {
     const back = () => setAt((i) => i - 1);
     body = (
       <Stack gap="lg">
+        {/* Numbered dots only: the step's name is the heading below, so the bar fits the card at any width and with
+            any number of steps. Each dot keeps its name for screen readers and as a hover hint. */}
         <Stepper
           active={at}
           onStepClick={(i) => i < at && setAt(i)}
@@ -324,12 +326,12 @@ export default function SelfOnboardingPage() {
           iconSize={phone ? 24 : 26}
           allowNextStepsSelect={false}
           wrap={false}
-          styles={phone ? { separator: { marginInline: 4 } } : undefined}
+          styles={{ separator: { marginInline: phone ? 4 : 8, minWidth: 8 } }}
         >
           {steps.map((st) => (
-            <Stepper.Step key={st.key} label={phone ? undefined : st.title} aria-label={st.title} />
+            <Stepper.Step key={st.key} aria-label={st.title} title={st.title} />
           ))}
-          <Stepper.Step label={phone ? undefined : 'Review'} aria-label="Review" icon={<IconCheck size={14} />} />
+          <Stepper.Step aria-label="Review" title="Review and submit" icon={<IconCheck size={14} />} />
         </Stepper>
         <Stack gap={2}>
           <Text size="xs" c="dimmed">
