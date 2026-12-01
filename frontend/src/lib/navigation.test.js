@@ -364,7 +364,7 @@ describe('breadcrumbs, titles and siblings', () => {
   });
   it('offers the visible siblings of a page', () => {
     expect(siblingsOf('/leave/history', ROLE.manager).map((p) => p.path)).toEqual(['/leave']);
-    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(6);
+    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(7);
   });
 });
 
