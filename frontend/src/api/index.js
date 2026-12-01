@@ -123,6 +123,24 @@ export const leave = {
   openingsTemplate: () => download('/leave/openings/template.csv', 'opening-leave-balances.csv'),
   importOpenings: (csv, { dryRun, goLiveMonth } = {}) =>
     post(`/leave/openings/import${qs({ dryRun: dryRun ? 1 : undefined, goLiveMonth })}`, { csv }),
+  // Year-end encashment lines waiting for (or paid by) a pay run, and cancelling a waiting one (LV-3).
+  encashments: (q) => get('/leave/encashments', q),
+  cancelEncashment: (id, reason) => post(`/leave/encashments/${id}/cancel`, { reason }),
+  // Dates on which no day off is charged as sandwich leave (LV-1).
+  sandwichExceptions: (q) => get('/leave/sandwich-exceptions', q),
+  addSandwichException: (b) => post('/leave/sandwich-exceptions', b),
+  removeSandwichException: (id) => del(`/leave/sandwich-exceptions/${id}`),
+  // Balances as of a month end (LV-6): the grid, new closing balances, the CSV and the import from a file.
+  monthEnd: (q) => get('/leave/adjustments', q),
+  setClosingBalances: (b) => post('/leave/adjustments', b),
+  monthEndCsv: (q, filename) => download(`/leave/adjustments${qs({ ...q, format: 'csv' })}`, filename),
+  importBalances: (file, dryRun, reason) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('dryRun', dryRun ? 'true' : 'false');
+    if (reason) form.append('reason', reason);
+    return post('/leave/adjustments/import', form);
+  },
 };
 
 /** Passes an answer through after telling the menu that an approval was decided (lib/events). */
@@ -460,6 +478,9 @@ export const payroll = {
   bonusRun: (b) => post('/payroll/runs/bonus', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
+  /** Year-end leave encashment waiting for the run's people; a regular run pays it when included (LV-3). */
+  runLeaveEncashment: (id) => get(`/payroll/runs/${id}/leave-encashment`),
+  setRunLeaveEncashment: (id, include) => post(`/payroll/runs/${id}/leave-encashment`, { include }),
   /** The period's pay changes: {approved, pending, changedSinceCalculation} (Rigo's "Pay Change" step). */
   payEvents: (id) => get(`/payroll/runs/${id}/pay-events`),
   // cutoff: RigoHR's "Check for ABS / UPL till" (AT-4); without it the whole period locks.

@@ -12,6 +12,10 @@ just before the leave, just after it), one cell {'leave': bool, 'upTo': int | No
 'festivalRules' False means festival holidays follow the public holiday rows (RigoHR's "Different Rules for Festival
 Holidays" unticked). A type with no policy keeps its old on/off sandwich rule: weekly offs and public holidays between
 leave days are charged when it (or the company) has the rule on, and nothing else is.
+
+Exception dates (RigoHR's Sandwich Leave Exception, LV-1): on a date HR has excepted, for everyone or for one person,
+the policy is skipped, so a day off on it is never charged as leave (`exception_dates`). Exceptions apply when a request
+is made or edited; requests already decided keep the days they charged.
 """
 from __future__ import annotations
 
@@ -148,6 +152,25 @@ def classify(emp: dict, lo: str, hi: str) -> dict[str, dict]:
             out[d] = {'kind': 'weeklyOff', 'label': 'Weekly off'}
         else:
             out[d] = {'kind': None, 'label': 'Working day'}
+    return out
+
+
+def exception_dates(company_id, employee_id, lo: str, hi: str) -> set[str]:
+    """The dates in [lo, hi] on which the sandwich policy is skipped for this person: an exception HR entered for every
+    employee or for them."""
+    from django.db.models import Q
+
+    from empora.db.models import LeaveSandwichException
+    first, last = date.fromisoformat(lo), date.fromisoformat(hi)
+    rows = (LeaveSandwichException.objects.for_company(company_id)
+            .filter(Q(employee__isnull=True) | Q(employee_id=employee_id), from_date__lte=last, to_date__gte=first)
+            .values_list('from_date', 'to_date'))
+    out: set[str] = set()
+    for f, t in rows:
+        d, end = max(f, first), min(t, last)
+        while d <= end:
+            out.add(d.isoformat())
+            d += timedelta(days=1)
     return out
 
 

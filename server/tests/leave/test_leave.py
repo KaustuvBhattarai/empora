@@ -143,11 +143,11 @@ def test_accrual_cap_and_substitute_expiry(world):
     assert again['postings'] == 0
     assert ledger_balance(ram, t('HOME')) == pytest.approx(1.1, abs=0.005)
 
-    # sick leave cap of 45 expires the excess
+    # the sick leave cap of 45 applies at the leave year end, not each month (LV-3): the excess is kept until then
     execute("INSERT INTO leave_ledger (employee_id, leave_type_id, effective_date, delta_days, reason) VALUES (%s, %s, '2026-08-01', 44.5, 'adjustment')",
             [ram, t('SICK')])
     run_monthly_accrual(world.company, 2083, 5)
-    assert ledger_balance(ram, t('SICK')) == 45
+    assert ledger_balance(ram, t('SICK')) == 46.5
 
     # unused substitute leave lapses after its expiry date
     credit_comp_off(ram, 1, '2026-09-01', ref_type='test', ref_id=ram)
@@ -157,13 +157,13 @@ def test_accrual_cap_and_substitute_expiry(world):
     assert expire_substitute_leave(world.company, '2026-10-01') == 0
 
 
-def test_cap_on_encashable_type_tells_hr(world):
-    """Encashable excess above the cap is flagged to HR for payout (Sec 49(3))."""
+def test_a_balance_above_the_cap_is_kept_until_the_year_end(world):
+    """RigoHR at HKU (LV-3): the caps apply at the leave year end, where the excess is carried, paid out or lapses;
+    the monthly accrual neither expires it nor sends a notice."""
     ram, t = world.demo['ram'], world.t
     execute("INSERT INTO leave_ledger (employee_id, leave_type_id, effective_date, delta_days, reason) VALUES (%s, %s, '2026-08-01', 45, 'adjustment')",
             [ram, t('SICK')])
     run_monthly_accrual(world.company, 2083, 5)
-    assert ledger_balance(ram, t('SICK')) == 45
-    n = rows("SELECT title, body FROM notification_outbox WHERE template = 'leave.cap_exceeded' AND employee_id = %s", [ram])
-    assert n and n[0]['title'] == 'Leave balance above cap'
-    assert n[0]['body'] == 'Sick leave balance exceeded 45.00 days by 1.00; excess should be paid out (Sec 49(3)).'
+    assert ledger_balance(ram, t('SICK')) == 46
+    assert not rows("SELECT 1 FROM leave_ledger WHERE employee_id = %s AND reason = 'expiry'", [ram])
+    assert not rows("SELECT 1 FROM notification_outbox WHERE template = 'leave.cap_exceeded' AND employee_id = %s", [ram])

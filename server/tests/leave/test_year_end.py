@@ -38,9 +38,12 @@ def test_dry_run_then_apply_once_with_carry_cap_lapse_and_audit(world):
     assert set(rows) == {'CASUAL', 'HOME', 'SICK'}
     assert (rows['CASUAL']['balance'], rows['CASUAL']['carried'], rows['CASUAL']['lapsed']) == (4, 0, 4)
     assert (rows['HOME']['carried'], rows['HOME']['lapsed'], rows['HOME']['carriedExpiresOn']) == (50, 0, None)
-    assert (rows['SICK']['carried'], rows['SICK']['lapsed'], rows['SICK']['overCap']) == (45, 5, True)
+    # Sick leave is encashable with no year-end cap: what does not carry forward is paid out (LV-3), not lost.
+    assert (rows['SICK']['carried'], rows['SICK']['encashed'], rows['SICK']['lapsed'], rows['SICK']['overCap']) == (45, 5, 0, False)
     assert rows['SICK']['carriedExpiresOn'] == '2026-08-16' and rows['SICK']['yearEnd'] == FY_END.isoformat()
-    assert dry['summary'] == {'mode': 'fiscal', 'employees': 1, 'carriedDays': 95, 'lapsedDays': 9, 'pending': 3, 'applied': 0}
+    summary = {k: v for k, v in dry['summary'].items() if k != 'byType'}
+    assert summary == {'mode': 'fiscal', 'employees': 1, 'carriedDays': 95, 'encashedDays': 5, 'lapsedDays': 4, 'pending': 3,
+                       'applied': 0}
     assert not LeaveLedger.objects.filter(note__startswith='year_end:').exists()     # a dry run posts nothing
 
     # Only the attendance area may run it.

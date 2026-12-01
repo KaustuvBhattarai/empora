@@ -18,7 +18,8 @@ rows with ref_type 'opening', posted by the importer:
 Accrual (accrual.run_monthly_accrual, run_leave_catch_up) skips months before the go-live month: Rigo's figures
 already hold them. Importing again replaces an employee's opening rows for that type, so the same file gives the same
 balances; it is refused for an employee who already has leave requests, accruals or a year end in Empora from
-go-live on (later fixes are leave adjustments). Every imported row is audited.
+go-live on, or a month-end balance set at any date (LV-6; later fixes are leave adjustments). Every imported row is
+audited.
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ from empora.core.errors import BadRequestError, ForbiddenError
 from empora.core.settings_store import get_setting, put_setting
 from empora.db.models import Employee, LeaveLedger, LeaveRequest, LeaveType
 
+from .accrual import BALANCE_SET
 from .service import Reason, dec, num, round2
 from .year_end import leave_year_mode, year_end_of
 
@@ -107,7 +109,10 @@ def _locked(company_id: str, employee_ids, go_live: date) -> set[str]:
              .exclude(status=LeaveRequest.Status.CANCELLED).values_list('employee_id', flat=True))
     year_end = (ledger.filter(ref_type='year_end', effective_date__gte=go_live - timedelta(days=1))
                 .values_list('employee_id', flat=True))
-    return {str(x) for x in (*posted, *asked, *year_end)}
+    # A balance set or imported as of a month end (LV-6, month_end.py) at any date: it was worked out from the rows
+    # before it, so opening rows added under it would count Rigo's figures twice.
+    month_end = ledger.filter(ref_type__in=(BALANCE_SET, 'balance_import')).values_list('employee_id', flat=True)
+    return {str(x) for x in (*posted, *asked, *year_end, *month_end)}
 
 
 def _column(h: str) -> str | None:
@@ -205,8 +210,9 @@ def _parse(company_id: str, user: AuthUser, text: str | None, go: tuple[int, int
     locked = _locked(company_id, {r['employeeId'] for r in valid}, dates['goLive'])
     for r in valid:
         if r['employeeId'] in locked:
-            errors.append({'row': r['row'], 'message': f"{r['empCode']} already has leave in Empora from go-live on; "
-                                                       'correct the balance with a leave adjustment'})
+            errors.append({'row': r['row'], 'message': f"{r['empCode']} already has leave in Empora from go-live on, "
+                                                       'or a month-end balance; correct the balance with a leave '
+                                                       'adjustment'})
     return valid, sorted(errors, key=lambda x: x['row'])
 
 

@@ -5,7 +5,11 @@ Leave accrual (port of apps/api/src/modules/leave/accrual.ts, plan §10.6, Labou
   accrued month changes, the next run (the daily catch-up covers the fiscal year) trues the month up by an adjustment;
 - monthly basis (sick leave): accrual_days per month; nothing for a month the employee joined part-way (Sec 44 proviso);
 - annual basis (casual): allocated once per fiscal year, pro-rated for joiners (allocate_annual_leave);
-- caps: balance above max_balance is expired (and HR is told, so it can be paid out under Sec 49(3) if encashable);
+- caps: a balance above max_balance is kept until the leave year end, which carries forward, pays out and lapses it
+  by the type's caps (year_end.py, LV-3), as RigoHR does at HKU; the monthly accrual no longer expires it;
+- a balance HR set as of a date (an opening balance at cut-over or a month-end closing balance, LV-6) already holds
+  every accrual up to that date: months that end on or before it are not accrued (or trued up) again, and an annual
+  type is not granted again in that fiscal year;
 - substitute leave past expires_on lapses, and so does carried-forward leave past its expiry (year_end.py).
 Every posting is idempotent.
 """
@@ -15,15 +19,13 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Case, DecimalField, Exists, OuterRef, Q, Sum, Value, When
+from django.db.models import Case, DecimalField, Exists, Max, OuterRef, Q, Sum, Value, When
 
 from engines.bs_calendar import ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 
-from empora.core.users import user_ids_with_role
 from empora.db.models import AttendanceDay, Employee, LeaveLedger, LeaveType
-from empora.notifications.service import notify
 
-from .service import ZERO, Reason, day, dec, fixed, iso, latest_days, num, round2, type_rows
+from .service import ZERO, Reason, day, dec, iso, latest_days, num, round2, type_rows
 from .year_end import expire_carried_leave
 
 Basis = LeaveType.AccrualBasis
@@ -32,11 +34,23 @@ WORKED = (AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH, AttendanceDay.
 HALF_WORKED = (AttendanceDay.Status.HALF_DAY, AttendanceDay.Status.HALF_DAY_LEAVE)
 
 FY_START_MONTH = 4  # Shrawan
+#: ref_type of a ledger row that sets a balance as of its date (leave/month_end.py, LV-6).
+BALANCE_SET = 'balance_set'
 
 
 def _balance(employee_id, leave_type_id) -> float:
     return num(LeaveLedger.objects.filter(employee_id=employee_id, leave_type_id=leave_type_id)
                .aggregate(b=Sum('delta_days'))['b'])
+
+
+def balances_set_through(company_id: str, employee_ids) -> dict[tuple[str, str], date]:
+    """{(employee id, leave type id): the latest date a balance was set as of} for these employees (LV-6)."""
+    if not employee_ids:
+        return {}
+    return {(str(e), str(t)): d for e, t, d in LeaveLedger.objects.for_company(company_id)
+            .filter(employee_id__in=list(employee_ids), ref_type=BALANCE_SET)
+            .values('employee_id', 'leave_type_id').annotate(d=Max('effective_date')).order_by()
+            .values_list('employee_id', 'leave_type_id', 'd')}
 
 
 def _applies(t: dict, gender) -> bool:
@@ -71,6 +85,8 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
     def key(emp_id: str, type_id: str) -> str:
         return f'accrual:{emp_id}:{type_id}:{bs_year}-{bs_month}'
 
+    set_through = balances_set_through(company_id, [e['id'] for e in emps]) if emps and types else {}
+    month_end = day(end_ad)
     for emp in emps:
         emp_id = str(emp['id'])
         join = iso(emp['join_date'])
@@ -79,6 +95,10 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
         for t in types:
             # A worker category may limit the leave types it gets (workforce/eligibility.py).
             if not _applies(t, emp['gender']) or (codes is not None and t['code'] not in codes):
+                continue
+            # HR set this balance as of a date on or after the month's end: the month is already in it (LV-6).
+            through = set_through.get((emp_id, str(t['id'])))
+            if through is not None and through >= month_end:
                 continue
             posted = LeaveLedger.objects.filter(employee_id=emp_id, leave_type_id=t['id'], reason__in=(Reason.ACCRUAL, Reason.ALLOCATION),
                                                 note=key(emp_id, t['id'])).exists()
@@ -105,20 +125,7 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
             LeaveLedger.objects.create(employee_id=emp_id, leave_type_id=t['id'], effective_date=day(end_ad), delta_days=dec(delta),
                                        reason=Reason.ACCRUAL, ref_type='accrual', note=key(emp_id, t['id']))
             postings += 1
-            # Cap (Sec 43: home <= 90, Sec 44: sick <= 45). Excess is expired; encashable excess is flagged to HR.
-            if t['max_balance'] is not None:
-                excess = _balance(emp_id, t['id']) - num(t['max_balance'])
-                if excess > 0:
-                    LeaveLedger.objects.create(employee_id=emp_id, leave_type_id=t['id'], effective_date=day(end_ad),
-                                               delta_days=dec(-excess), reason=Reason.EXPIRY, ref_type='accrual_cap',
-                                               note=f"{key(emp_id, t['id'])}:cap")
-                    if t['encashable']:
-                        for user_id in user_ids_with_role(company_id, 'hr'):
-                            notify(company_id=company_id, user_id=user_id, employee_id=emp_id, template='leave.cap_exceeded',
-                                   title='Leave balance above cap',
-                                   body=f"{t['name_en']} balance exceeded {t['max_balance']} days by {fixed(excess, 2)}; "
-                                        'excess should be paid out (Sec 49(3)).',
-                                   payload={'leaveTypeId': t['id'], 'excess': excess})
+            # The caps (Sec 43: home 90, Sec 44: sick 45) apply at the leave year end, not each month (LV-3).
     postings += allocate_annual_leave(company_id, end_ad)
     expired = expire_substitute_leave(company_id, end_ad) + expire_carried_leave(company_id, end_ad)
     return {'employees': len(emps), 'postings': postings, 'expired': expired, 'bsYear': bs_year, 'bsMonth': bs_month}
@@ -168,6 +175,11 @@ def allocate_annual_leave(company_id: str, as_of_ad: str, employee_id: str | Non
     done = LeaveLedger.objects.filter(employee__in=[e['id'] for e in emps], leave_type_id__in=[t['id'] for t in types],
                                       reason=Reason.ALLOCATION, effective_date__gte=fy_start, effective_date__lt=next_fy_start)
     allocated = {(str(e), str(lt)) for e, lt in done.values_list('employee_id', 'leave_type_id').distinct()}
+    # A balance HR set as of a date in this fiscal year already holds the year's grant (LV-6).
+    allocated |= {(str(e), str(lt)) for e, lt in LeaveLedger.objects.for_company(company_id)
+                  .filter(employee__in=[e['id'] for e in emps], leave_type_id__in=[t['id'] for t in types], ref_type=BALANCE_SET,
+                          effective_date__gte=fy_start, effective_date__lt=next_fy_start)
+                  .values_list('employee_id', 'leave_type_id').distinct()}
     from empora.workforce.eligibility import leave_codes
     category_codes = leave_codes(company_id, as_of_ad, [e['id'] for e in emps])
     n = 0

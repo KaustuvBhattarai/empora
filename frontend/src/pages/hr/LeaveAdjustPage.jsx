@@ -1,4 +1,4 @@
-import { Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Tabs, Text, Textarea } from '@mantine/core';
+import { Button, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Textarea } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,17 +7,79 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { MonthEndBalances } from '../../components/leave/MonthEndBalances';
 import { OpeningBalances } from '../../components/leave/OpeningBalances';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
+/** Leave adjustments: one employee's credits and debits, every employee's closing balance as of a month end (LV-6), or
+ * the opening balances imported from Rigo at go-live (AD-3, ?view=openings). */
+const VIEWS = ['month-end', 'openings'];
+
 export default function LeaveAdjustPage() {
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.includes(params.get('view')) ? params.get('view') : 'employee';
+  const switcher = (
+    <SegmentedControl
+      w="fit-content"
+      value={view}
+      onChange={(v) =>
+        setParams(
+          (p) => {
+            const n = new URLSearchParams(p);
+            if (VIEWS.includes(v)) n.set('view', v);
+            else n.delete('view');
+            return n;
+          },
+          { replace: true },
+        )
+      }
+      data={[
+        { value: 'employee', label: 'One employee' },
+        { value: 'month-end', label: 'Month end' },
+        { value: 'openings', label: 'Opening balances' },
+      ]}
+      aria-label="View"
+    />
+  );
+  return (
+    <Stack gap="lg">
+      <PageHeader
+        title="Leave adjustments"
+        subtitle={
+          view === 'month-end'
+            ? 'Closing balances as of a month end, as RigoHR’s Leave Adjustment: set them one by one or import them from a file.'
+            : view === 'openings'
+              ? 'The balances brought over from Rigo at go-live: previous year, this year and taken, checked before they are posted.'
+              : 'Credit or debit leave days. Every change is recorded in the ledger; balances are never edited directly.'
+        }
+      />
+      {view === 'month-end' ? (
+        <MonthEndBalances switcher={switcher} />
+      ) : view === 'openings' ? (
+        <Openings switcher={switcher} />
+      ) : (
+        <EmployeeAdjust switcher={switcher} />
+      )}
+    </Stack>
+  );
+}
+
+function Openings({ switcher }) {
+  const types = useQuery(() => leaveApi.types(), []);
+  return (
+    <Stack gap="lg">
+      {switcher}
+      <OpeningBalances types={types.data?.types ?? []} />
+    </Stack>
+  );
+}
+
+function EmployeeAdjust({ switcher }) {
   // Opened from the employee record's Leave tab (CH-23): ?employee=…&type=… fill the person and the leave type.
   const [params] = useSearchParams();
-  // ?view=openings opens the opening balances imported at go-live (AD-3).
-  const [view, setView] = useState(params.get('view') === 'openings' ? 'openings' : 'adjust');
   const [employeeId, setEmployeeId] = useState(params.get('employee'));
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
@@ -53,31 +115,9 @@ export default function LeaveAdjustPage() {
     }
   };
   const balanceRows = balances.data?.balances ?? [];
-  const header = (
-    <>
-      <PageHeader
-        title="Leave adjustments"
-        subtitle="Credit or debit leave days. Every change is recorded in the ledger; balances are never edited directly."
-      />
-      <Tabs value={view} onChange={(v) => setView(v ?? 'adjust')}>
-        <Tabs.List>
-          <Tabs.Tab value="adjust">Adjustments</Tabs.Tab>
-          <Tabs.Tab value="openings">Opening balances</Tabs.Tab>
-        </Tabs.List>
-      </Tabs>
-    </>
-  );
-  if (view === 'openings') {
-    return (
-      <Stack gap="lg">
-        {header}
-        <OpeningBalances types={types.data?.types ?? []} />
-      </Stack>
-    );
-  }
   return (
     <Stack gap="lg">
-      {header}
+      {switcher}
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
         <Paper withBorder p="lg">
           <SectionTitle>New adjustment</SectionTitle>

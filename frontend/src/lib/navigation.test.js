@@ -203,6 +203,7 @@ describe('visibleNav per role', () => {
       '/leave/current-balances',
       '/leave/policies',
       '/leave/year-end',
+      '/leave/sandwich-exceptions',
     ]);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/rotations', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.

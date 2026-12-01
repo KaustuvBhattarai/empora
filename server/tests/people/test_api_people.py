@@ -215,7 +215,8 @@ def test_timeline_visibility(world):
     promo = next(e for e in own.json()['events'] if e['kind'] == 'promotion')
     assert promo['label'] == 'Promoted' and 'Software Engineer II' in promo['summary'] and promo['reason'] == 'Great year'
     assert set(promo) == {'id', 'kind', 'label', 'effectiveDate', 'status', 'summary', 'note', 'reason', 'createdBy', 'createdAt',
-                          'category', 'categoryLabel', 'endDate', 'changes'}
+                          'category', 'categoryLabel', 'endDate', 'changes', 'file'}
+    assert promo['file'] is None   # the person sees the event, not its document (HR only)
     mgr = a['ram'].get(f'/people/{w.sita_id}/career')
     assert mgr.status_code == 200
     assert next(e for e in mgr.json()['events'] if e['kind'] == 'promotion')['reason'] is None

@@ -101,6 +101,16 @@ def test_the_same_file_twice_gives_the_same_balances_until_empora_has_leave(worl
     assert ledger_balance(sita, world.t('SICK'), GO_LIVE.isoformat()) == 11
 
 
+def test_a_month_end_balance_set_first_locks_the_opening_import(world):
+    """LV-6's month-end balances and AD-3's openings are two ways to load Rigo's figures: never both for a person."""
+    ram = world.demo['ram']
+    LeaveLedger.objects.create(employee_id=ram, leave_type_id=world.t('HOME'), effective_date=GO_LIVE - timedelta(days=40),
+                               delta_days=12, reason='adjustment', ref_type='balance_set', note='month end')
+    d = send(world.hr, FILE, dry=True).json()
+    assert [e['row'] for e in d['errors']] == [4] and 'month-end balance' in d['errors'][0]['message']
+    assert send(world.hr, HEADER + 'E001,SICK,10,4,1\n').status_code == 200
+
+
 def test_go_live_rules(world):
     first = send(world.hr, HEADER + 'E001,SICK,5,1,0\n', dry=True, month='2083-04').json()
     assert 'first month of the leave year' in first['errors'][0]['message']
