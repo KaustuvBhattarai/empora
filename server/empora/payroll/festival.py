@@ -15,6 +15,17 @@ The deductions over the days counted:
 - stop pay: days of a stop in force (PP-5), whether or not the stop deducts service. Attendance on stopped days is
   then not counted again.
 HKU's Dashain allowance in Rigo deducts none of them.
+
+The eligibility date (Rigo's "Eligibility date", any date of the year) is a day of the payment month unless the rule
+names another month, or a festival day of Empora's public-holiday catalogue (shifts/holiday_catalog.py), which wins in
+the years the catalogue dates it. HKU's Bhadra 2083 Dashain add-on counted service to 11 October 2026 (Ghatasthapana,
+Ashwin 25), though paid in Bhadra.
+
+The days are counted from joining, or (count_from 'last_transfer') from the later of joining, the last branch transfer
+and the last rejoining: Rigo counted HKU's one 2026 branch transfer's service from the transfer.
+
+The base heads are read on the eligibility date when it falls in the payment month (as rules always did); otherwise on
+the payment month's last day, since Rigo works the amount out when it pays it, from the pay then in force.
 """
 from __future__ import annotations
 
@@ -33,19 +44,30 @@ from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import Employee, EmployeeAssignment, FestivalRule, SalaryAssignment
+from empora.db.models import CareerEvent, Employee, EmployeeAssignment, FestivalRule, SalaryAssignment
+from empora.shifts.holiday_catalog import catalog_for, catalog_years, dated
 
 from . import pay_stops
 from .serializers import CODE_RE, TAX_RECOVERIES, fiscal_year as fy_field, text
 
 RULE_FIELDS = ('id', 'code', 'name', 'base_codes', 'rate', 'bs_month', 'eligibility_day', 'counting', 'full_after_days',
                'divisor_days', 'min_days', 'deduct_unpaid', 'deduct_absent', 'deduct_stop_pay', 'exclude_leaving_before',
-               'category_ids', 'pay_mode', 'active')
+               'category_ids', 'pay_mode', 'active', 'eligibility_bs_month', 'eligibility_festival', 'count_from')
 KEYS = {'code': 'code', 'name': 'name', 'baseCodes': 'base_codes', 'rate': 'rate', 'bsMonth': 'bs_month',
         'eligibilityDay': 'eligibility_day', 'counting': 'counting', 'fullAfterDays': 'full_after_days',
         'divisorDays': 'divisor_days', 'minDays': 'min_days', 'deductUnpaid': 'deduct_unpaid', 'deductAbsent': 'deduct_absent',
         'deductStopPay': 'deduct_stop_pay', 'excludeLeavingBefore': 'exclude_leaving_before', 'categoryIds': 'category_ids',
-        'payMode': 'pay_mode', 'active': 'active'}
+        'payMode': 'pay_mode', 'active': 'active', 'eligibilityMonth': 'eligibility_bs_month',
+        'eligibilityFestival': 'eligibility_festival', 'countFrom': 'count_from'}
+
+
+def festival_days() -> list[dict]:
+    """The festival days an eligibility date can follow: the catalogue's dated days, one per key."""
+    seen: dict[str, str] = {}
+    for year in catalog_years():
+        for e in dated(catalog_for(year) or ()):
+            seen.setdefault(e.key, e.name_en)
+    return [{'key': k, 'name': n} for k, n in seen.items()]
 
 
 class FestivalRuleIn(serializers.Serializer):
@@ -55,6 +77,9 @@ class FestivalRuleIn(serializers.Serializer):
     rate = serializers.DecimalField(max_digits=7, decimal_places=4, min_value=D('0.0001'), max_value=D('10'), default=D('1'))
     bsMonth = serializers.IntegerField(min_value=1, max_value=12)
     eligibilityDay = serializers.IntegerField(min_value=1, max_value=32, default=1)
+    eligibilityMonth = serializers.IntegerField(min_value=1, max_value=12, allow_null=True, default=None)
+    eligibilityFestival = serializers.CharField(max_length=60, allow_null=True, default=None)
+    countFrom = serializers.ChoiceField(('join', 'last_transfer'), default='join')
     counting = serializers.ChoiceField(('service_days', 'fy_months'), default='service_days')
     fullAfterDays = serializers.IntegerField(min_value=1, max_value=3660, default=365)
     divisorDays = serializers.IntegerField(min_value=1, max_value=3660, default=365)
@@ -66,6 +91,11 @@ class FestivalRuleIn(serializers.Serializer):
     categoryIds = serializers.ListField(child=serializers.UUIDField(), max_length=50, default=list)
     payMode = serializers.ChoiceField(('with_salary', 'separate'), default='separate')
     active = serializers.BooleanField(default=True)
+
+    def validate_eligibilityFestival(self, v):
+        if v is not None and v not in {d['key'] for d in festival_days()}:
+            raise serializers.ValidationError('not a festival day of the holiday calendar')
+        return v
 
 
 class FestivalRulePatchIn(FestivalRuleIn):
@@ -113,7 +143,8 @@ def _require(user: AuthUser) -> None:
 
 def list_rules(user: AuthUser) -> dict:
     _require(user)
-    return {'rules': [_rule_out(r) for r in _rules(company_id_of(user)).order_by('code').values(*RULE_FIELDS)]}
+    return {'rules': [_rule_out(r) for r in _rules(company_id_of(user)).order_by('code').values(*RULE_FIELDS)],
+            'festivalDays': festival_days()}
 
 
 @transaction.atomic
@@ -153,12 +184,53 @@ def _get_rule(company_id: str, id_: str) -> dict:
     return r
 
 
+def _month(fy_start: int, bs_month: int) -> tuple[date, date]:
+    """A BS month of a fiscal year (Shrawan to Chaitra fall in the first BS year, Baisakh to Ashadh in the next)."""
+    b = bs_month_bounds(fy_start if bs_month >= 4 else fy_start + 1, bs_month)
+    return date.fromisoformat(str(b['startAd'])), date.fromisoformat(str(b['endAd']))
+
+
+def _festival_on(key: str, fy_start: int) -> tuple[date, str] | None:
+    """A catalogue festival day in a fiscal year, with its name; None where the catalogue has no date for it."""
+    for year, months in ((fy_start, range(4, 13)), (fy_start + 1, range(1, 4))):
+        for e in dated(catalog_for(year) or ()):
+            if e.key == key and e.bs[0] in months:
+                return date.fromisoformat(e.ad), e.name_en
+    return None
+
+
+def eligibility(rule: dict, fy_start: int) -> tuple[date, str]:
+    """The rule's eligibility date in a fiscal year and the festival it is, if any: the festival day where the catalogue
+    dates it, else the rule's day of its eligibility month (the payment month unless it names another), or the
+    month's last day when the month is shorter."""
+    if rule.get('eligibility_festival'):
+        hit = _festival_on(rule['eligibility_festival'], fy_start)
+        if hit:
+            return hit
+    start, end = _month(fy_start, rule.get('eligibility_bs_month') or rule['bs_month'])
+    return min(start + timedelta(days=rule['eligibility_day'] - 1), end), ''
+
+
 def eligibility_date(rule: dict, fy_start: int) -> date:
-    """The rule's eligibility date in a fiscal year: its day of the payment month (Shrawan to Chaitra fall in the first
-    BS year, Baisakh to Ashadh in the next), or the month's last day when the month is shorter."""
-    b = bs_month_bounds(fy_start if rule['bs_month'] >= 4 else fy_start + 1, rule['bs_month'])
-    start, end = date.fromisoformat(str(b['startAd'])), date.fromisoformat(str(b['endAd']))
-    return min(start + timedelta(days=rule['eligibility_day'] - 1), end)
+    return eligibility(rule, fy_start)[0]
+
+
+def base_date(rule: dict, fy_start: int, on: date) -> date:
+    """The day the base heads are read on: the eligibility date when it falls in the payment month, else the payment
+    month's last day (Rigo works the amount out when it pays it, from the pay then in force)."""
+    start, end = _month(fy_start, rule['bs_month'])
+    return on if start <= on <= end else end
+
+
+def _moved(company_id: str, ids: list, on: date) -> dict[str, date]:
+    """Each employee's last branch transfer or rejoining on or before a date (not cancelled)."""
+    out: dict[str, date] = {}
+    for ev in (CareerEvent.objects.for_company(company_id).filter(employee_id__in=ids, effective_date__lte=on)
+               .filter(Q(kind=CareerEvent.Kind.REHIRE) | Q(kind=CareerEvent.Kind.TRANSFER, details__has_key='branchId'))
+               .exclude(status=CareerEvent.Status.CANCELLED).values('employee_id', 'effective_date')):
+        k = str(ev['employee_id'])
+        out[k] = max(out.get(k, ev['effective_date']), ev['effective_date'])
+    return out
 
 
 def _as_date(v: Any) -> date | None:
@@ -198,6 +270,7 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
     fy = fiscal_year(fy_start)
     fy_from, fy_to = date.fromisoformat(fy.start_ad), date.fromisoformat(fy.end_ad)
     on = eligibility_date(rule, fy_start)
+    paid_on = base_date(rule, fy_start, on)
     emps = (Employee.objects.for_company(company_id).filter(Q(exit_date__isnull=True) | Q(exit_date__gte=fy_from))
             .filter(Q(join_date__isnull=True) | Q(join_date__lte=fy_to)))
     if employee_ids is not None:
@@ -214,6 +287,7 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
     for s in SalaryAssignment.objects.for_company(company_id).filter(employee_id__in=ids).values('employee_id', 'valid', 'base_amounts'):
         salaries.setdefault(str(s['employee_id']), []).append(s)
     categories = {str(c) for c in rule['category_ids']}
+    moved = _moved(company_id, ids, on) if rule.get('count_from') == 'last_transfer' else {}
     stops = (pay_stops.stopped_ranges(company_id, ids, on - timedelta(days=rule['full_after_days'] - 1), on)
              if rule['deduct_stop_pay'] and rule['counting'] == 'service_days' else {})
     out = []
@@ -222,21 +296,24 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
             eid = str(e['id'])
             joined, leaves = _as_date(e['join_date']), _as_date(e['exit_date'])
             place = _latest(places.get(eid, []), on) or {}
-            sal = _latest(salaries.get(eid, []), on)
+            sal = _latest(salaries.get(eid, []), paid_on)
             base = D(0)
             for code in rule['base_codes']:
                 base = base + D(((sal or {}).get('base_amounts') or {}).get(code) or 0)
             row = {'employeeId': eid, 'empCode': e['emp_code'], 'name': e['name_en'], 'branch': place.get('branch__name_en') or '',
                    'department': place.get('org_unit__name_en') or '', 'joinDate': joined.isoformat() if joined else '',
-                   'exitDate': leaves.isoformat() if leaves else '', 'fullDays': 0, 'unpaidDays': '0.00', 'absentDays': '0.00',
+                   'exitDate': leaves.isoformat() if leaves else '', 'countedFrom': '', 'fullDays': 0, 'unpaidDays': '0.00', 'absentDays': '0.00',
                    'stopPayDays': '0.00', 'eligibleDays': '0.00',
                    'base': to_fixed(base, 2), 'remark': 'Excluded', 'reason': '', 'amount': '0.00'}
             out.append(row)
             start = joined or fy_from
+            if moved.get(eid) and moved[eid] > start:
+                start = moved[eid]
+            row['countedFrom'] = start.isoformat()
             if categories and str(place.get('worker_category_id')) not in categories:
                 row['reason'] = 'worker category not in the rule'
             elif sal is None or base <= 0:
-                row['reason'] = 'no salary on the eligibility date'
+                row['reason'] = 'no salary on the eligibility date' if paid_on == on else 'no salary in the payment month'
             elif start > on:
                 row['reason'] = 'joined after the eligibility date'
             elif rule['exclude_leaving_before'] and leaves and leaves < on:
@@ -286,7 +363,7 @@ def for_run(company_id: str, fy_start: int, employee_ids: list[str]) -> dict[str
 
 ESTIMATE_COLUMNS = [{'key': k, 'header': h} for k, h in (
     ('empCode', 'Code'), ('name', 'Name'), ('branch', 'Branch'), ('department', 'Department'), ('joinDate', 'Joined'),
-    ('exitDate', 'Leaves'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'), ('absentDays', 'Absent days'),
+    ('exitDate', 'Leaves'), ('countedFrom', 'Counted from'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'), ('absentDays', 'Absent days'),
     ('stopPayDays', 'Stop pay days'), ('eligibleDays', 'Eligible days'),
     ('base', 'Base'), ('remark', 'Remark'), ('reason', 'Why excluded'), ('amount', 'Amount'))]
 
@@ -300,14 +377,15 @@ def estimate(user: AuthUser, id_: str, query: dict) -> dict:
     rule = _get_rule(cid, id_)
     fy = q.get('fiscalYearStart') or current_fiscal_year_start()
     rows = estimate_rows(cid, rule, fy, search=q.get('search'))
+    on, festival_name = eligibility(rule, fy)
     if q['format'] == 'csv':
         audit('export', 'festival_rule', actor_id=user.id, row_id=str(rule['id']), after={'fiscalYearStart': fy, 'rows': len(rows)})
     total = D(0)
     for r in rows:
         total = total + D(r['amount'])
     return {'format': q['format'], 'filename': f"festival-{rule['code'].lower()}-{fy}", 'columns': ESTIMATE_COLUMNS,
-            'rows': rows, 'rule': _rule_out(rule), 'eligibilityDate': eligibility_date(rule, fy).isoformat(),
-            'fiscalYearStart': fy, 'total': to_fixed(total, 2)}
+            'rows': rows, 'rule': _rule_out(rule), 'eligibilityDate': on.isoformat(), 'eligibilityFestival': festival_name,
+            'baseDate': base_date(rule, fy, on).isoformat(), 'fiscalYearStart': fy, 'total': to_fixed(total, 2)}
 
 
 def create_festival_run(user: AuthUser, id_: str, body: dict) -> dict:
