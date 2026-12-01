@@ -836,9 +836,9 @@ _DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': 
 
 #: The categories of Rigo's Events and History table (docs/rigo-parity CH-6): its tabs, by the filter value.
 CAREER_CATEGORIES = {
-    'transfer': ('Transfer', frozenset({'transfer', 'manager_change'})),
+    'transfer': ('Transfer', frozenset({'transfer', 'manager_change', 'unit_transfer', 'location_transfer'})),
     'position': ('Position change', frozenset({'promotion', 'designation_change', 'grade_change', 'employment_type_change',
-                                               'confirmation'})),
+                                               'confirmation', 'level_change', 'functional_title_change', 'status_change'})),
     'pay': ('Pay change', frozenset({'salary_revision'})),
     # Branch manager and department head appointments (CH-8): not career events, added from head_assignment.
     'assignment': ('Assignment', frozenset()),
@@ -861,7 +861,8 @@ def _career_pairs(kind: str, d: dict, before: dict | None, lookup, full: bool) -
     def add(label: str, frm, to) -> None:
         if frm is not None or to is not None:
             out.append({'label': label, 'before': frm, 'after': to})
-    transfer = kind in CAREER_CATEGORIES['transfer'][1]
+    # A branch transfer or manager change shows the whole place; a unit or location transfer only what it changes.
+    transfer = kind in ('transfer', 'manager_change')
     for key, label, col in _PLACEMENT_LINES:
         if key in d or (transfer and before):
             frm = lookup(key, b.get(col)) if before else None
@@ -874,6 +875,17 @@ def _career_pairs(kind: str, d: dict, before: dict | None, lookup, full: bool) -
         add('Level', None, d['level'])
     if d.get('jobStatus'):
         add('Job status', None, d['jobStatus'])
+    # Rigo's level, functional title, status, unit and location events (AD-13), and a rehire's placement.
+    if d.get('jobLevel'):
+        add('Level', b.get('job_level'), d['jobLevel'])
+    if d.get('functionalTitle'):
+        add('Functional title', b.get('functional_title'), d['functionalTitle'])
+    if d.get('workerCategoryId'):
+        add('Job status', lookup('workerCategoryId', b.get('worker_category_id')), lookup('workerCategoryId', d['workerCategoryId']))
+    if d.get('businessUnit'):
+        add('Unit', b.get('business_unit'), d['businessUnit'])
+    if d.get('workLocation'):
+        add('Location', b.get('work_location'), d['workLocation'])
     if d.get('employmentType'):
         et = b.get('employment_type')
         add('Employment type', career_mod.EMPLOYMENT.get(et, et) if et else None,
@@ -954,6 +966,10 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
             parts.append(category)
         if d.get('workLocation'):
             parts.append(d['workLocation'])
+        if d.get('functionalTitle'):
+            parts.append(d['functionalTitle'])
+        if d.get('businessUnit'):
+            parts.append(f"{d['businessUnit']} unit")
         if full and (d.get('letterNumber') or d.get('letterDate')):
             parts.append(' '.join(p for p in ('letter', d.get('letterNumber'),
                                               f"of {bs_label(d['letterDate'])}" if d.get('letterDate') else None) if p))
@@ -1004,25 +1020,33 @@ def _appointment_events(company_id: str, employee_id: str, full: bool, hr: bool 
     return out
 
 
-def record_career(user: AuthUser, id_: str, body: dict) -> dict:
+def record_career(user: AuthUser, id_: str, body: dict, *, need_reason: bool = True) -> dict:
     """
     POST /people/:id/career. With maker-checker on, an event with a pay, status or reporting effect
     (career.FOUR_EYES_KINDS) waits for a different HR user's approval (SEC-C-03): {'pending': True, 'requestId'}.
+
+    The reason (CH-6, AD-13): when the catalogue has reasons for the event, one of them must be chosen (`reasonId`, or
+    its text); otherwise the reason is typed, or left out. `need_reason=False` for a caller whose form has no reason (a
+    rehire from Exits).
 
     A separation while the lifecycle module is on is an exit (lifecycle.api.hr_exit): the clearance checklist runs and
     the person stays active until the exit is completed, so it returns {'exitId'} (or the pending request) instead of an
     event; the separation goes on the timeline when the exit completes.
     """
     from empora.features.service import feature_on
+
+    from .event_catalogue import has_reasons, pick_reason
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
     assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
-    if b['details'].get('reasonId'):
-        # A reason chosen from the catalogue is kept as its text (AD-13).
-        from .event_catalogue import resolve_reason
-        b['details']['reason'] = resolve_reason(company_id, b['kind'], str(b['details'].pop('reasonId')))
+    # A reason chosen from the catalogue is kept as its text (AD-13).
+    reason = pick_reason(company_id, b['kind'], reason_id=b['details'].pop('reasonId', None), text=b['details'].get('reason'),
+                         required=need_reason)
+    b['details'].pop('reason', None)
+    if reason:
+        b['details']['reason'] = reason
     if b['kind'] == career_mod.Kind.SEPARATION and feature_on(company_id, 'lifecycle'):
         from empora.lifecycle.api import hr_exit
         if b.get('fileId'):
@@ -1030,8 +1054,11 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
         kind = b['details'].get('separationType')
         if not kind:
             raise BadRequestError('choose the type of separation')
+        # A reason from the catalogue is the exit's reason; a typed one stays with its notes, as before.
+        listed = has_reasons(company_id, career_mod.Kind.SEPARATION)
         out = hr_exit(user, company_id, id_, kind=kind, voluntary=kind in ('resignation', 'retirement'),
-                      lwd=career_mod._d(b['effectiveDate']), reason=b['details'].get('reason') or b.get('note'))
+                      lwd=career_mod._d(b['effectiveDate']), reason_category=reason if listed else None,
+                      reason=b.get('note') if listed else (reason or b.get('note')))
         if out.get('pending'):
             return {**out, 'request': _with_label(out['request'])}
         return {'exitId': out['id']}

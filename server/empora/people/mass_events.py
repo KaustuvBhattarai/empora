@@ -28,7 +28,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, H
 from empora.core.safeguards import no_one_else
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Branch, CareerBatch, CareerBatchRow, CareerEvent, Designation, Employee, OrgUnit,
-                              ProfileChangeRequest)
+                              ProfileChangeRequest, WorkerCategory)
 from empora.notifications.service import notify, user_ids_with_role
 
 from . import career as career_mod
@@ -56,7 +56,15 @@ CSV_FIELDS = {
     'confirmation': (),
     'transfer': (('Branch', 'branchId'), ('Department', 'orgUnitId'), ('Manager code', 'managerId')),
     'manager_change': (('Manager code', 'managerId'),),
+    # Rigo's single-change events (AD-13).
+    'level_change': (('Level', 'jobLevel'),),
+    'functional_title_change': (('Functional title', 'functionalTitle'),),
+    'status_change': (('Job status', 'workerCategoryId'),),
+    'unit_transfer': (('Unit', 'businessUnit'),),
+    'location_transfer': (('Location', 'workLocation'),),
 }
+# The longest text each typed CSV value may be (the event form's limits).
+_TEXT_MAX = {'grade': 40, 'jobLevel': 80, 'functionalTitle': 120, 'businessUnit': 120, 'workLocation': 120}
 
 
 class BatchRowIn(StrictSerializer):
@@ -68,6 +76,8 @@ class BatchRowIn(StrictSerializer):
 
 class BatchIn(StrictSerializer):
     kind = choice(MASS_KINDS)
+    # The reason, from the events and reasons catalogue when it has reasons for the event (AD-13): by id or its text.
+    reasonId = serializers.UUIDField(required=False, allow_null=True)
     reason = opt_text(500)
     effectiveDate = iso_date()
     rows = BatchRowIn(many=True, required=False)
@@ -222,11 +232,19 @@ def _put_rows(user: AuthUser, cid: str, batch_id: str, rows: list[dict]) -> None
                        file_id=r.get('fileId') or None) for r in rows])
 
 
+def _reason(cid: str, b: dict) -> str | None:
+    """The batch's reason as the text kept on it: a reason of the catalogue for the event when it has any (a draft may
+    have none yet; submitting asks for it), else as typed."""
+    from .event_catalogue import pick_reason
+    return pick_reason(cid, b['kind'], reason_id=b.pop('reasonId', None), text=b.get('reason'))
+
+
 def create_batch(user: AuthUser, body: dict) -> dict:
     """POST /people/career-batches: a new draft {kind, reason, effectiveDate, rows: [{employeeId, details, note, fileId}]}."""
     _hr(user)
     cid = company_id_of(user)
     b = plain(validate(BatchIn, body or {}))
+    b['reason'] = _reason(cid, b)
     with transaction.atomic():
         created = CareerBatch.objects.create(company_id=cid, kind=b['kind'], reason=b.get('reason') or None,
                                              effective_date=b['effectiveDate'], created_by_id=user.id)
@@ -241,6 +259,7 @@ def update_batch(user: AuthUser, id_, body: dict) -> dict:
     _hr(user)
     cid = company_id_of(user)
     b = plain(validate(BatchIn, body or {}))
+    b['reason'] = _reason(cid, b)
     with transaction.atomic():
         row = _batch(cid, id_, lock=True)
         if row.status != Status.DRAFT:
@@ -304,6 +323,7 @@ def upload_rows(user: AuthUser, id_, body: dict) -> dict:
             'designationId': _by_name(Designation.objects.for_company(cid).filter(active=True)),
             'branchId': _by_name(Branch.objects.for_company(cid)),
             'orgUnitId': _by_name(OrgUnit.objects.for_company(cid)),
+            'workerCategoryId': _by_name(WorkerCategory.objects.for_company(cid).filter(active=True)),
         }
         employment = {**{v.lower(): v for v in EMPLOYMENT_TYPES}, **{lbl.lower(): v for v, lbl in EMPLOYMENT_LABEL.items()}}
         problems, parsed = [], {}
@@ -339,7 +359,7 @@ def upload_rows(user: AuthUser, id_, body: dict) -> dict:
                         break
                     details[key] = employment[v.lower()]
                 else:
-                    details[key] = v[:40]
+                    details[key] = v[:_TEXT_MAX.get(key, 40)]
             if bad:
                 problems.append({'line': n, 'message': bad})
                 continue
@@ -452,6 +472,10 @@ def submit(user: AuthUser, id_) -> dict:
         rows = _rows_of(cid, b.pk)
         if not rows:
             raise BadRequestError('add at least one employee')
+        from .event_catalogue import has_reasons
+        if not b.reason and has_reasons(cid, b.kind):
+            # As a single event (CH-6): when the catalogue has reasons for the event, one must be chosen.
+            raise BadRequestError('a reason must be chosen')
         problems = _problems(cid, b, rows, user)
         if problems:
             raise ValidationError(problems)

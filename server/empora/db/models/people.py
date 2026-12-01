@@ -57,6 +57,12 @@ class CareerEvent(models.Model):
         LEAVE_OF_ABSENCE = 'leave_of_absence', 'Leave of absence'
         ACTING = 'acting', 'Acting'
         DEPUTATION = 'deputation', 'Deputation'
+        # Rigo's position and transfer events that change one thing of the placement (AD-13, migration 0310).
+        LEVEL_CHANGE = 'level_change', 'Level change'
+        FUNCTIONAL_TITLE_CHANGE = 'functional_title_change', 'Functional title change'
+        STATUS_CHANGE = 'status_change', 'Status change'
+        UNIT_TRANSFER = 'unit_transfer', 'Unit transfer'
+        LOCATION_TRANSFER = 'location_transfer', 'Location transfer'
 
     class Status(models.TextChoices):
         SCHEDULED = 'scheduled', 'Scheduled'
@@ -459,6 +465,11 @@ class EmployeeAssignment(models.Model):
     engagement_type = models.TextField(choices=EngagementType, db_default='direct')
     # Set exactly when engagement_type is contract_labour (the database checks it).
     contractor = models.ForeignKey('Contractor', models.DO_NOTHING, related_name='employee_assignments', blank=True, null=True)
+    # The level, unit and location of the period (0310), set by career events. NULL: as on the employee record; '':
+    # none. people.career.JOB_COLUMNS. (The functional title is the employee record's only.)
+    job_level = models.TextField(blank=True, null=True)
+    business_unit = models.TextField(blank=True, null=True)
+    work_location = models.TextField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

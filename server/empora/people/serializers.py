@@ -246,6 +246,9 @@ class CareerDetailsIn(StrictSerializer):
     jobLevel = text(80, required=False)
     workerCategoryId = serializers.UUIDField(required=False)
     workLocation = text(120, required=False)
+    # Rigo's Functional Title Change and Unit Transfer (AD-13).
+    functionalTitle = text(120, required=False)
+    businessUnit = text(120, required=False)
     letterNumber = text(60, required=False)
     letterDate = iso_date(required=False)
 

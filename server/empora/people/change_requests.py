@@ -40,6 +40,8 @@ REQUEST_LABEL = {
     'salary_revision': 'Salary revision note', 'confirmation': 'Confirmation', 'rehire': 'Rejoining',
     'separation': 'Exit', 'termination': 'Termination', 'disciplinary_decision': 'Disciplinary decision',
     'calibration_override': 'Calibration override',
+    'level_change': 'Level change', 'functional_title_change': 'Functional title change', 'status_change': 'Status change',
+    'unit_transfer': 'Unit transfer', 'location_transfer': 'Location transfer',
 }
 
 PROFILE_CHANGE = 'profile_change'
@@ -48,7 +50,8 @@ HR_ONLY_SECTIONS = ('salary', 'career', 'exit', 'disciplinary', 'calibration', '
 # The approval request types of HR actions (workflow.flows.REQUEST_TYPES): one per career kind with an effect, the two
 # kinds of exit, disciplinary decisions and calibration overrides.
 CAREER_REQUEST_KINDS = ('promotion', 'transfer', 'designation_change', 'grade_change', 'manager_change', 'employment_type_change',
-                        'salary_revision', 'confirmation', 'rehire')
+                        'salary_revision', 'confirmation', 'rehire', 'level_change', 'functional_title_change', 'status_change',
+                        'unit_transfer', 'location_transfer')
 HR_ACTION_TYPES = (*CAREER_REQUEST_KINDS, 'separation', 'termination', 'disciplinary_decision', 'calibration_override')
 CHANGE_TYPES = (PROFILE_CHANGE, *HR_ACTION_TYPES)
 # Sections whose requests are about one record (a disciplinary case, a review): one pending request per record.
