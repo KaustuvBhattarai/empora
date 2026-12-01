@@ -41,3 +41,14 @@ backups/
 # local learning-mode notes (VibeWise)
 .vibe-wise/
 .sensible-vibes/
+
+# local AI-assistant tooling (Claude Code settings, plans, notes; graphify knowledge graph)
+graphify-out/
+.claude/
+CLAUDE.md
+
+# handover bundles: live secrets and logins, never commit
+empora-handover-*/
+
+# local database dumps
+*.dump
