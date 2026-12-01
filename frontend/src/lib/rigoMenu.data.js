@@ -1122,6 +1122,7 @@ export const RIGO_MENU = [
               {
                 "label": "Leave Year End",
                 "to": "/leave/year-end",
+                "extra": true,
                 "desc": "Year-end leave balances with carried and lapsing days.",
                 "keywords": [
                   "year end"
