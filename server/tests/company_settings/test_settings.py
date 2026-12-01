@@ -164,3 +164,9 @@ def test_the_overtime_back_date_window_and_a_lower_weekly_cap_are_saved(hr):
     assert again['value']['otPastDatedDays'] == 7          # a PUT replaces the policy; the form sends every field
     with pytest.raises(ValidationError):
         service.put_setting(hr, 'attendance.policy', {'otPastDatedDays': 91})
+
+
+def test_summary_words_read_as_sentences():
+    from empora.company_settings.summary import onoff, words
+    assert words('mobile_clock_in') == 'Mobile clock in' and words('emailPersonal') == 'Email personal'
+    assert onoff(False) == 'Off' and onoff(True) == 'On'

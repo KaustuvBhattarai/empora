@@ -211,6 +211,9 @@ export function rigoEntryAt(pathname, search = '') {
  */
 export function rigoTitle(pathname, search = '') {
   const p = stripPath(pathname);
+  // An item that opens a page in one chosen view (its address carries the view) names that view.
+  const viewItem = search ? RIGO_ENTRIES.find((e) => e.item.href === `${p}${search}`) : null;
+  if (viewItem) return viewItem.item.label;
   const exact = RIGO_ENTRIES.find((e) => e.item.href === `${p}${search ?? ''}` && !/[?#]/.test(e.item.href));
   const on = BY_PATH.get(p) ?? [];
   if (exact && on.length === 1) return exact.item.label;

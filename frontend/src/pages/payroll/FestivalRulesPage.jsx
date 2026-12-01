@@ -9,6 +9,7 @@ import { workforce } from '../../api/workforce';
 import { Drawer } from '@/components/Panel';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
+import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { deductedSentence } from '../../lib/festivalRule';
@@ -336,9 +337,11 @@ export default function FestivalRulesPage() {
         }
       />
       {!q.loading && rules.length === 0 ? (
-        <Text size="sm" c="dimmed">
-          No rule yet: pay runs pay one month of basic, pro-rated by months of service (Labour Act s.37).
-        </Text>
+        <EmptyState
+          title="No festival rule yet"
+          hint="Pay runs pay one month of basic, pro-rated by months of service (Labour Act s.37). Add a rule to change that."
+          action={{ label: 'Add a rule', onClick: () => setEditing({}) }}
+        />
       ) : null}
       {rules.map((r) => (
         <Paper key={r.id} withBorder p="md" radius="md">

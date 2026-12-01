@@ -141,10 +141,32 @@ def _text_ids(qs, field: str = 'id'):
 
 # ---------------------------------------------------------------- values shown
 
-def _show(v) -> str | None:
+def _plain(v, employee_id: str | None, reveal: bool) -> str:
+    """A value as words: a protected (encrypted) amount block is opened for a viewer who may see pay (the same rule as
+    the pay history of the employee record: payroll rights) and is "(protected)" for anyone else; a dict or list
+    becomes "field: value" pairs."""
+    if isinstance(v, dict):
+        if isinstance(v.get('protected'), str):
+            opened = None
+            if reveal and employee_id:
+                from empora.payroll.salary_history import reveal_amounts
+                opened = reveal_amounts(employee_id, v)
+            return _plain(opened, employee_id, reveal) if opened is not None else '(protected)'
+        return ', '.join(f'{k}: {_plain(x, employee_id, reveal)}' for k, x in v.items()
+                         if not str(k).startswith('_') and x not in (None, ''))
+    if isinstance(v, (list, tuple)):
+        return '; '.join(t for t in (_plain(x, employee_id, reveal) for x in v) if t)
+    if isinstance(v, bool):
+        return 'Yes' if v else 'No'
+    return str(v)
+
+
+def _show(v, employee_id: str | None = None, reveal: bool = False) -> str | None:
     if v is None or v == '':
         return None
-    s = v if isinstance(v, str) else json.dumps(v, default=str, ensure_ascii=False, separators=(', ', ': '))
+    s = v if isinstance(v, str) else _plain(v, employee_id, reveal)
+    if not s:
+        return None
     return s if len(s) <= VALUE_MAX else s[:VALUE_MAX - 1] + '…'
 
 
@@ -156,20 +178,21 @@ def _hidden(key: str) -> bool:
     return any(h in k for h in _HIDDEN_KEYS)
 
 
-def _changes(before, after) -> list[dict]:
-    """Field by field: what was there and what is there now. Keys starting with '_' are bookkeeping; secrets and
-    protected amounts show as changed, never their value."""
+def _changes(before, after, employee_id: str | None = None, reveal: bool = False) -> list[dict]:
+    """Field by field: what was there and what is there now. Keys starting with '_' are bookkeeping; secrets show as
+    changed, never their value. Protected pay amounts are opened only for `reveal` (a viewer with payroll rights)."""
     b = before if isinstance(before, dict) else ({} if before is None else {'value': before})
     a = after if isinstance(after, dict) else ({} if after is None else {'value': after})
     out = []
     for k in dict.fromkeys([*b, *a]):
         if str(k).startswith('_') or b.get(k) == a.get(k):
             continue
-        if _hidden(str(k)):
-            out.append({'field': k, 'from': '•••' if b.get(k) is not None else None,
-                        'to': '•••' if a.get(k) is not None else None})
+        blob = any(isinstance(x.get(k), dict) and 'protected' in x[k] for x in (b, a))
+        if _hidden(str(k)) and not (reveal and employee_id and blob):
+            out.append({'field': k, 'from': '(protected)' if b.get(k) is not None else None,
+                        'to': '(protected)' if a.get(k) is not None else None})
         else:
-            out.append({'field': k, 'from': _show(b.get(k)), 'to': _show(a.get(k))})
+            out.append({'field': k, 'from': _show(b.get(k), employee_id, reveal), 'to': _show(a.get(k), employee_id, reveal)})
     return out[:40]
 
 
@@ -343,7 +366,7 @@ def _records(user: AuthUser, cid: str, q: dict, cut: int) -> list[dict]:
                    section=r['sec'], sectionLabel=RECORD_EXTRA_LABEL[r['sec']], subjectId=str(r['emp']),
                    subject=e.get('name_en'), subjectCode=e.get('emp_code'),
                    changes=_changes(r['before'], {k: v for k, v in (r['after'] or {}).items() if k != 'employeeId'}
-                                    if isinstance(r['after'], dict) else r['after']))
+                                    if isinstance(r['after'], dict) else r['after'], str(r['emp']), pay))
         out.append(row)
     out.sort(key=lambda x: x['at'], reverse=True)
     return out[:cut]

@@ -174,3 +174,10 @@ describe('sidebar, titles, breadcrumbs and search', () => {
     expect(rigoEntryAt('/overview')?.module.id).toBe('core-hr');
   });
 });
+
+describe('a page opened in one chosen view', () => {
+  it('takes the name of the menu item that opens that view', () => {
+    expect(rigoTitle('/leave/balances', '?view=openings')).toBe('Opening leaves and workdays');
+    expect(rigoTitle('/leave/balances', '?view=month-end')).toBe('Leave adjustment');
+  });
+});

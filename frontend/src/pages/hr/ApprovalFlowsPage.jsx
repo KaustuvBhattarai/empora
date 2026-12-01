@@ -19,6 +19,7 @@ import {
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconArrowDown, IconArrowUp, IconCheck, IconPlus, IconRoute, IconTrash, IconUpload, IconUsersGroup } from '@tabler/icons-react';
+import { useMediaQuery } from '@mantine/hooks';
 import { useMemo, useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';
 import { flows, toStepInput } from '../../api/flows';
@@ -575,6 +576,7 @@ export default function ApprovalFlowsPage() {
   // The tab is in the URL (tab=review), so the HR menu's Approver Update opens the review directly.
   const [{ tab }, setUrl] = useUrlFilters({ tab: 'flows' });
   const setTab = (v) => setUrl({ tab: v });
+  const phone = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false });
   const [editFlow, setEditFlow] = useState(null);
   const [editGroup, setEditGroup] = useState(null);
   // AD-4: flows for one person, and the import of Rigo's chains.
@@ -595,24 +597,24 @@ export default function ApprovalFlowsPage() {
   );
 
   const types = cfg.data?.types ?? [];
+  const tabData = [
+    { value: 'flows', label: 'Flows' },
+    { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
+    { value: 'check', label: 'Check & preview' },
+    { value: 'review', label: 'Approver review' },
+    { value: 'absences', label: 'Absences' },
+  ];
   return (
     <Stack gap="md">
       <PageHeader
         title="Approval flows"
         subtitle="Requests go to the line manager unless you set otherwise. Set a chain per request type, add flows for parts of the company, and check that every chain reaches someone."
       />
-      <SegmentedControl
-        value={tab}
-        onChange={setTab}
-        style={{ alignSelf: 'flex-start' }}
-        data={[
-          { value: 'flows', label: 'Flows' },
-          { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
-          { value: 'check', label: 'Check & preview' },
-          { value: 'review', label: 'Approver review' },
-          { value: 'absences', label: 'Absences' },
-        ]}
-      />
+      {phone ? (
+        <Select aria-label="Section" allowDeselect={false} value={tab} onChange={(v) => v && setTab(v)} data={tabData} />
+      ) : (
+        <SegmentedControl value={tab} onChange={setTab} style={{ alignSelf: 'flex-start' }} data={tabData} />
+      )}
       {cfg.error ? <ErrorState error={cfg.error} title="The approval flows could not be loaded" onRetry={() => void cfg.reload()} /> : null}
 
       {tab === 'flows' ? (

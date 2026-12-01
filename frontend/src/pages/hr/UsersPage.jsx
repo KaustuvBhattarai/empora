@@ -595,8 +595,8 @@ export default function UsersPage() {
               {
                 key: 'roles',
                 header: 'Roles',
-                width: 240,
-                minWidth: 200,
+                width: 140,
+                minWidth: 140,
                 sortValue: (u) => u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', '),
                 render: (u) => (
                   <Stack gap={4}>
@@ -643,8 +643,8 @@ export default function UsersPage() {
               {
                 key: 'emp',
                 header: 'Employee record',
-                width: 220,
-                minWidth: 200,
+                width: 140,
+                minWidth: 140,
                 sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
                 render: (u) =>
                   isAdmin && !u.membership ? (
@@ -676,7 +676,14 @@ export default function UsersPage() {
                     </Text>
                   ),
               },
-              { key: 'branch', header: 'Branch', sortValue: (u) => u.branch, render: (u) => u.branch ?? '—' },
+              {
+                key: 'branch',
+                header: 'Branch',
+                nowrap: true,
+                defaultHidden: true,
+                sortValue: (u) => u.branch,
+                render: (u) => u.branch ?? '—',
+              },
               {
                 key: 'phone',
                 header: 'Phone',
@@ -701,11 +708,11 @@ export default function UsersPage() {
               {
                 key: 'last',
                 header: 'Last sign-in',
-                nowrap: true,
+                minWidth: 90,
                 sortValue: (u) => u.last_login_at,
                 sortFirst: 'desc',
                 render: (u) => (
-                  <Text size="sm" c={u.last_login_at ? 'inherit' : 'dimmed'}>
+                  <Text size="sm" c={u.last_login_at ? 'inherit' : 'dimmed'} style={{ whiteSpace: 'nowrap' }}>
                     {u.last_login_at ? relativeTime(u.last_login_at) : 'Never'}
                   </Text>
                 ),

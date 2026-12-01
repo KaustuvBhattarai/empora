@@ -109,7 +109,7 @@ def test_pay_leave_and_profile_changes_of_one_employee_appear_under_employee_rec
     assert by['record']['changes'] == [{'field': 'Work phone', 'from': '9800000000', 'to': '9811111111'}]
     assert by['record']['changedBy'] == world.hr.name
     assert {c['field']: c['to'] for c in by['leave']['changes']}['days'] == '2'
-    assert {c['field']: c['to'] for c in by['salary']['changes']}['baseAmounts'] == '•••'
+    assert {c['field']: c['to'] for c in by['salary']['changes']}['baseAmounts'] == '(protected)'
     assert by['salary']['changedBy'] == world.admin.name and by['salary']['ip'] == '192.0.2.1'
     every = _changes(hr, stream='records')
     assert {r['subject'] for r in every['rows']} == {'Sita Sharma'}
@@ -159,3 +159,26 @@ def test_a_custom_role_change_shows_under_sign_ins_and_accounts_and_under_settin
 class _FakeRequest:
     META = {'REMOTE_ADDR': '192.0.2.1'}
     headers = {'User-Agent': 'Mozilla/5.0 (Macintosh; Mac OS X 14) Safari/605.1'}
+
+
+def test_pay_amounts_open_for_payroll_rights_and_values_read_as_pairs(world):
+    """Protected pay amounts show as words for a viewer with payroll rights (the pay history's rule) and as
+    "(protected)" elsewhere; nested values read as "field: value" pairs, never JSON."""
+    from empora.changelog.service import _changes as shown
+    from empora.payroll.salary_history import protect_amounts
+    eid = str(world.sita.id)
+    amounts = protect_amounts(eid, {'basic': '50000.00', 'allowance': '5000.00'})
+    with transaction.atomic(), audit_context.for_request(_FakeRequest(), str(world.acme.id)):
+        audit('create', 'salary_assignment', actor_id=world.admin.id, row_id=eid,
+              before={'replaced': [{'from': '2026-03-15', 'to': None, 'baseAmounts': amounts}]},
+              after={'from': '2026-07-17', 'baseAmounts': amounts})
+    hr = _login(world.hr.email)
+    row = next(r for r in _changes(hr, stream='records', employeeId=eid)['rows'] if r['section'] == 'salary')
+    by = {c['field']: c for c in row['changes']}
+    assert by['baseAmounts']['to'] == 'allowance: 5000.00, basic: 50000.00'
+    assert by['replaced']['from'] == 'from: 2026-03-15, baseAmounts: allowance: 5000.00, basic: 50000.00'
+    for c in row['changes']:
+        text = (c['to'] or '') + (c['from'] or '')
+        assert '{' not in text and 'protected' not in text
+    hidden = shown(None, {'baseAmounts': amounts, 'note': {'a': 1, 'b': [1, 2]}})
+    assert {c['field']: c['to'] for c in hidden} == {'baseAmounts': '(protected)', 'note': 'a: 1, b: 1; 2'}
