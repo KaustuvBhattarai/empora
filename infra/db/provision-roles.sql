@@ -109,7 +109,7 @@ BEGIN
   -- in server/empora/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
   -- role checks that the two agree). A table that does not exist yet is skipped.
   FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history'), ('public.bs_calendar_month'),
-                                                 ('public.audit_context')) AS v(t)
+                                                 ('public.audit_context'), ('public.signature_event')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);

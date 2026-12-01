@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
 /**
@@ -37,7 +37,9 @@ function precompress() {
   };
 }
 
-const api = process.env.API_URL ?? 'http://localhost:3000';
+// Where the dev server sends /api and /health: API_URL from the shell, else from frontend/.env (or .env.local).
+const api =
+  process.env.API_URL ?? loadEnv('development', fileURLToPath(new URL('.', import.meta.url)), '').API_URL ?? 'http://localhost:3000';
 
 // The production build goes straight into the folder Django serves (server/frontend_build/, committed to git so an
 // install needs only Python). Django answers index.html for every page address and WhiteNoise serves the rest of the

@@ -1,0 +1,213 @@
+[
+ {
+  "id": "offer-letter",
+  "title": "Offer letter",
+  "recipient": "employee",
+  "body": "<p>Ref: {{ref_no}}</p><p>Date: {{today}}</p><p>{{employee.title}} {{employee.name}}<br>{{employee.permanent_address}}</p><h1 style=\"text-align:center\">Offer of employment</h1><p>Dear {{employee.first_name}},</p><p>We are pleased to offer you the position of <strong>{{designation}}</strong> in the {{department}} department of {{company.name}}. This letter sets out the main terms of our offer. A formal appointment letter and employment agreement will follow when you join.</p><h3>1. Position and place of work</h3><p>You will work as {{designation}} at {{input.work_location}}, reporting to {{manager.name}} or any other person the company names. The company may assign you reasonable duties consistent with your role.</p><h3>2. Joining date</h3><p>We expect you to join on <strong>{{input.start_date}}</strong>. If you need a different date, please tell us before you accept this offer.</p><h3>3. Remuneration</h3><p>Your monthly gross salary will be <strong>NPR {{input.monthly_salary}}</strong>, paid monthly into your bank account. Salary is subject to tax deducted at source under the Income Tax Act, 2058, and to contributions to the Social Security Fund under the Contribution Based Social Security Act, 2074, as the law requires. You will also receive the festival allowance (Dashain bonus) required by the Labour Act, 2074.</p><p>Other benefits: {{input.other_benefits}}</p><h3>4. Probation</h3><p>You will be on probation for {{input.probation_months}} months from your joining date, within the limit set by the Labour Act, 2074. Your employment will be confirmed in writing on satisfactory completion of probation.</p><h3>5. Conditions of this offer</h3><ul><li>Satisfactory verification of your certificates, experience and references.</li><li>Submission of your citizenship certificate, PAN, recent photographs and the joining documents we request.</li><li>Your confirmation that you are not bound by any agreement that prevents you from taking up this position.</li></ul><h3>6. Acceptance</h3><p>This offer remains open until <strong>{{input.accept_by}}</strong>. Please sign below to accept it. If we do not receive your acceptance by that date, the offer will lapse.</p><p>We look forward to welcoming you to {{company.name}}.</p><p>Yours sincerely,</p><hr><table><tbody><tr><td style=\"width:50%;vertical-align:top\"><p><strong>For {{company.name}}</strong></p><p>{{sign.company}}</p><p>Name:</p><p>{{name.company}}</p><p>{{signatory.title}}</p><p>Date:</p><p>{{date.company}}</p></td><td style=\"width:50%;vertical-align:top\"><p><strong>Accepted by the candidate</strong></p><p>{{sign.recipient}}</p><p>Name:</p><p>{{name.recipient}}</p><p>Date:</p><p>{{date.recipient}}</p></td></tr></tbody></table>",
+  "inputs": [
+   {
+    "key": "monthly_salary",
+    "label": "Monthly gross salary (NPR)",
+    "type": "number",
+    "required": true
+   },
+   {
+    "key": "start_date",
+    "label": "Expected joining date",
+    "type": "date",
+    "required": true
+   },
+   {
+    "key": "probation_months",
+    "label": "Probation period (months)",
+    "type": "number",
+    "required": true,
+    "default": "6"
+   },
+   {
+    "key": "work_location",
+    "label": "Place of work",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "accept_by",
+    "label": "Accept offer by",
+    "type": "date",
+    "required": true
+   },
+   {
+    "key": "other_benefits",
+    "label": "Other benefits (allowances, insurance, etc.)",
+    "type": "long_text",
+    "required": false
+   }
+  ]
+ },
+ {
+  "id": "appointment-letter",
+  "title": "Appointment letter",
+  "recipient": "employee",
+  "body": "<p>Ref: {{ref_no}}</p><p>Date: {{today}}</p><p>{{employee.title}} {{employee.name}}<br>{{employee.permanent_address}}</p><h1 style=\"text-align:center\">Letter of appointment</h1><p>Dear {{employee.first_name}},</p><p>Further to your acceptance of our offer, {{company.name}} is pleased to appoint you as <strong>{{designation}}</strong> ({{grade}}) in the {{department}} department at our {{branch}} office, with effect from <strong>{{join_date}}</strong> ({{join_date_ad}}), on the following terms.</p><h3>1. Type of employment</h3><p>Your employment is {{employment_type}}. You will be on probation until {{probation_end}}, after which your employment will be confirmed in writing if your performance and conduct are satisfactory.</p><h3>2. Remuneration</h3><p>Your monthly gross salary is <strong>{{salary.gross}}</strong> ({{salary.gross_words}}), an annual gross of {{salary.annual}}. The salary breakdown is set out in the payroll system and your payslips. Income tax is deducted at source under the Income Tax Act, 2058, and Social Security Fund contributions are made by you and the company as required by the Contribution Based Social Security Act, 2074.</p><h3>3. Working hours</h3><p>Normal working hours are {{input.working_hours}} hours a week, {{input.working_days}}, as scheduled by your manager. Overtime, where required and approved, is paid as the Labour Act, 2074 provides.</p><h3>4. Leave and holidays</h3><p>You are entitled to public holidays and to home, sick, maternity, paternity, mourning and other leave as provided in the Labour Act, 2074, the Labour Rules, 2075 and the company's leave policy.</p><h3>5. Duties and conduct</h3><p>You will perform the duties of your role diligently and follow the company's policies, code of conduct and lawful instructions. The company may change your duties, department or place of work within reason, in line with the law.</p><h3>6. Confidentiality</h3><p>You will keep the company's confidential information secret during and after your employment, and use it only for your work.</p><h3>7. Termination</h3><p>After confirmation, either party may end the employment by giving {{input.notice_days}} days' written notice, or as otherwise permitted by the Labour Act, 2074. During probation the employment may be ended as the Act allows for probationary employees.</p><h3>8. Governing law</h3><p>This appointment is governed by the laws of Nepal. Matters not covered here are governed by the Labour Act, 2074, the Labour Rules, 2075 and the company's policies in force from time to time.</p><p>Please sign below to confirm that you accept this appointment on these terms.</p><hr><table><tbody><tr><td style=\"width:50%;vertical-align:top\"><p><strong>For {{company.name}}</strong></p><p>{{sign.company}}</p><p>Name:</p><p>{{name.company}}</p><p>{{signatory.title}}</p><p>Date:</p><p>{{date.company}}</p></td><td style=\"width:50%;vertical-align:top\"><p><strong>Accepted by the employee</strong></p><p>{{sign.recipient}}</p><p>Name:</p><p>{{name.recipient}}</p><p>Date:</p><p>{{date.recipient}}</p></td></tr></tbody></table>",
+  "inputs": [
+   {
+    "key": "working_hours",
+    "label": "Working hours per week",
+    "type": "number",
+    "required": true,
+    "default": "48"
+   },
+   {
+    "key": "working_days",
+    "label": "Working days",
+    "type": "short_text",
+    "required": true,
+    "default": "Sunday to Friday"
+   },
+   {
+    "key": "notice_days",
+    "label": "Notice period (days)",
+    "type": "number",
+    "required": true,
+    "default": "30"
+   }
+  ]
+ },
+ {
+  "id": "mutual-nda",
+  "title": "Mutual non-disclosure agreement",
+  "recipient": "external",
+  "body": "<h1 style=\"text-align:center\">Mutual non-disclosure agreement</h1><p>This agreement is made on {{today}} between:</p><ol><li><strong>{{company.name}}</strong>, {{company.address}}, PAN {{company.pan}}; and</li><li><strong>{{input.party_name}}</strong>, {{input.party_address}}, PAN {{input.party_pan}},</li></ol><p>each a \"Party\", together the \"Parties\".</p><h3>1. Purpose</h3><p>The Parties wish to share information for the following purpose (the \"Purpose\"): {{input.purpose}}</p><h3>2. Confidential information</h3><p>\"Confidential Information\" means any information, in any form, that one Party (the \"Discloser\") gives to the other (the \"Recipient\") in connection with the Purpose and that is marked confidential or would reasonably be understood to be confidential, including business plans, prices, customer and employee information, personal data, technical data, software and know-how.</p><h3>3. Exclusions</h3><p>Confidential Information does not include information that the Recipient can show:</p><ul><li>is or becomes public through no fault of the Recipient;</li><li>was lawfully known to the Recipient before disclosure;</li><li>is lawfully received from a third party without a duty of confidence; or</li><li>is developed independently without use of the Confidential Information.</li></ul><p style=\"text-align:right\"><em>Initials</em></p><p style=\"text-align:right\">{{initials.recipient}}</p><h3>4. Obligations</h3><p>The Recipient shall:</p><ul><li>use the Confidential Information only for the Purpose;</li><li>keep it secret, with at least the care it uses for its own confidential information, and no less than reasonable care;</li><li>disclose it only to its employees, officers and advisers who need it for the Purpose and are bound by duties of confidence at least as strict as this agreement; and</li><li>handle any personal data in line with the Privacy Act, 2075.</li></ul><h3>5. Required disclosure</h3><p>The Recipient may disclose Confidential Information when required by law, a court or a regulator, provided that, where permitted, it first tells the Discloser and discloses only what is required.</p><h3>6. Return or destruction</h3><p>On request, or when the Purpose ends, the Recipient shall return or destroy the Confidential Information and confirm this in writing, except copies it must keep by law.</p><h3>7. No licence or commitment</h3><p>All Confidential Information remains the Discloser's property. Nothing in this agreement grants any licence or obliges either Party to enter into any further transaction.</p><p style=\"text-align:right\"><em>Initials</em></p><p style=\"text-align:right\">{{initials.recipient}}</p><h3>8. Term</h3><p>This agreement starts on the date above and continues until either Party ends it by 30 days' written notice. The obligations of confidence continue for {{input.term_years}} years after it ends.</p><h3>9. Remedies</h3><p>A breach may cause harm for which damages alone are not enough. The Discloser may seek an injunction or other relief from a competent court, in addition to compensation under the Contract Act, 2056.</p><h3>10. Governing law and disputes</h3><p>This agreement is governed by the laws of Nepal, including the Contract Act, 2056. The Parties shall first try to settle any dispute by negotiation; failing that, the dispute shall be referred to arbitration under the Arbitration Act, 2055, or to the competent court in Nepal.</p><h3>11. General</h3><p>This is the whole agreement on its subject. Changes must be in writing signed by both Parties. It may be signed electronically and in counterparts.</p><p style=\"text-align:right\"><em>Initials</em></p><p style=\"text-align:right\">{{initials.recipient}}</p><hr><table><tbody><tr><td style=\"width:50%;vertical-align:top\"><p><strong>For {{company.name}}</strong></p><p>{{sign.company}}</p><p>Name:</p><p>{{name.company}}</p><p>{{signatory.title}}</p><p>Date:</p><p>{{date.company}}</p></td><td style=\"width:50%;vertical-align:top\"><p><strong>For {{input.party_name}}</strong></p><p>{{sign.recipient}}</p><p>Name:</p><p>{{name.recipient}}</p><p>Date:</p><p>{{date.recipient}}</p></td></tr></tbody></table>",
+  "inputs": [
+   {
+    "key": "party_name",
+    "label": "Other party: full legal name",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "party_address",
+    "label": "Other party: registered address",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "party_pan",
+    "label": "Other party: PAN / VAT number",
+    "type": "short_text",
+    "required": false
+   },
+   {
+    "key": "purpose",
+    "label": "Purpose of sharing information",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "term_years",
+    "label": "Confidentiality lasts (years after the agreement ends)",
+    "type": "number",
+    "required": true,
+    "default": "3"
+   }
+  ]
+ },
+ {
+  "id": "statement-of-work",
+  "title": "Statement of work",
+  "recipient": "external",
+  "body": "<h1 style=\"text-align:center\">Statement of work</h1><p>SOW No. {{input.sow_number}} \u00b7 Date: {{today}}</p><p>This statement of work (\"SOW\") is made between <strong>{{company.name}}</strong> (the \"Company\") and <strong>{{input.party_name}}</strong>, {{input.party_address}}, PAN {{input.party_pan}} (the \"Supplier\"), under {{input.master_agreement}} (the \"Agreement\"). The terms of the Agreement apply to this SOW. If they conflict, the Agreement prevails unless this SOW expressly says otherwise.</p><h3>1. Project</h3><p>{{input.project_name}}, from {{input.start_date}} to {{input.end_date}}.</p><h3>2. Scope of work</h3><p>{{input.scope}}</p><h3>3. Deliverables and milestones</h3><p>{{input.deliverables}}</p><h3>4. Out of scope</h3><p>{{input.out_of_scope}}</p><h3>5. Acceptance</h3><p>The Company will review each deliverable within seven working days of delivery and either accept it or list the defects in writing. The Supplier will correct the defects and resubmit. A deliverable is accepted when the Company confirms in writing, or if it gives no response within the review period.</p><h3>6. Fees and payment</h3><p>Total fee: <strong>NPR {{input.total_fee}}</strong>, plus VAT where applicable, payable as follows:</p><p>{{input.payment_schedule}}</p><p>Payments are subject to tax deducted at source under the Income Tax Act, 2058.</p><h3>7. Changes</h3><p>Changes to scope, timeline or fees must be agreed in a written change request signed by both parties.</p><h3>8. Contacts</h3><p>Company: {{input.company_contact}}<br>Supplier: {{input.party_contact}}</p><hr><table><tbody><tr><td style=\"width:50%;vertical-align:top\"><p><strong>For {{company.name}}</strong></p><p>{{sign.company}}</p><p>Name:</p><p>{{name.company}}</p><p>{{signatory.title}}</p><p>Date:</p><p>{{date.company}}</p></td><td style=\"width:50%;vertical-align:top\"><p><strong>For the Supplier: {{input.party_name}}</strong></p><p>{{sign.recipient}}</p><p>Name:</p><p>{{name.recipient}}</p><p>Date:</p><p>{{date.recipient}}</p></td></tr></tbody></table>",
+  "inputs": [
+   {
+    "key": "party_name",
+    "label": "Other party: full legal name",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "party_address",
+    "label": "Other party: registered address",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "party_pan",
+    "label": "Other party: PAN / VAT number",
+    "type": "short_text",
+    "required": false
+   },
+   {
+    "key": "sow_number",
+    "label": "SOW number",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "master_agreement",
+    "label": "Master agreement it falls under (name and date)",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "project_name",
+    "label": "Project name",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "scope",
+    "label": "Scope of work",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "deliverables",
+    "label": "Deliverables and milestones (with dates)",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "out_of_scope",
+    "label": "Out of scope",
+    "type": "long_text",
+    "required": false
+   },
+   {
+    "key": "start_date",
+    "label": "Start date",
+    "type": "date",
+    "required": true
+   },
+   {
+    "key": "end_date",
+    "label": "End date",
+    "type": "date",
+    "required": true
+   },
+   {
+    "key": "total_fee",
+    "label": "Total fee (NPR, excluding VAT)",
+    "type": "number",
+    "required": true
+   },
+   {
+    "key": "payment_schedule",
+    "label": "Payment schedule",
+    "type": "long_text",
+    "required": true
+   },
+   {
+    "key": "company_contact",
+    "label": "Company project contact",
+    "type": "short_text",
+    "required": true
+   },
+   {
+    "key": "party_contact",
+    "label": "Supplier project contact",
+    "type": "short_text",
+    "required": true
+   }
+  ]
+ }
+]

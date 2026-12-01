@@ -1,0 +1,1 @@
+import{Ot as e}from"./client-5gsn7RRY.js";import{MyPolicies as t}from"./MyDocumentsPage-CfyTwb9N.js";var n=e();function r(){return(0,n.jsx)(t,{})}export{r as default};

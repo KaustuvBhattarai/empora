@@ -1,0 +1,1 @@
+import{Ot as e,ct as t}from"./client-5gsn7RRY.js";var n=e();function r({children:e,size:r=`xs`,c:i=`dimmed`,...a}){return e?(0,n.jsx)(t,{component:`span`,lang:`ne`,className:`hj-ne`,size:r,c:i,...a,children:e}):null}export{r as t};

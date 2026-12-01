@@ -29,6 +29,8 @@ NARROWER: dict[str, frozenset[str]] = {
     # Append-only: read and add, never change or remove (a trigger refuses it too, for every role).
     'punch_event': frozenset({'SELECT', 'INSERT'}),
     'salary_assignment_history': frozenset({'SELECT', 'INSERT'}),      # SEC-C-04, the payroll workstream's 0014
+    # The e-signature trail (empora/esign, 0300_esign): its trigger refuses UPDATE and DELETE too.
+    'signature_event': frozenset({'SELECT', 'INSERT'}),
     # BS month lengths and their provenance (empora/core/bs_months.py): a correction adds rows, earlier ones stay.
     # Its trigger refuses UPDATE and DELETE too.
     'bs_calendar_month': frozenset({'SELECT', 'INSERT'}),
@@ -87,8 +89,8 @@ FULL: frozenset[str] = frozenset({
     'punch_photo', 'punch_quarantine', 'rate_limit_event', 'recompute_queue', 'registered_device',
     'regularisation_line', 'regularisation_request', 'relations_reminder_sent', 'remote_area_posting', 'roster',
     'rule_version', 'salary_assignment',
-    'salary_component', 'salary_structure', 'salary_structure_version', 'saved_report', 'session', 'shift',
-    'shift_assignment', 'shift_swap', 'stored_file', 'suggestion', 'survey', 'survey_answer', 'survey_question',
+    'salary_component', 'salary_structure', 'salary_structure_version', 'saved_report', 'saved_signature', 'session', 'shift',
+    'shift_assignment', 'shift_swap', 'signature_request', 'signature_signer', 'stored_file', 'suggestion', 'survey', 'survey_answer', 'survey_question',
     'survey_response', 'tada_rate', 'task', 'task_assignee', 'task_attachment', 'task_board', 'task_board_member',
     'task_checklist_item', 'task_comment', 'task_reminder_sent', 'tax_declaration', 'tax_declaration_request',
     'time_activity', 'time_client', 'time_entry', 'time_project', 'time_project_member', 'timesheet', 'travel_bill',

@@ -10,3 +10,5 @@ waitress==3.0.2
 pillow==13.0.0
 pyuca==1.2
 cryptography==50.0.2
+pyHanko==0.38.2
+reportlab==4.4.4

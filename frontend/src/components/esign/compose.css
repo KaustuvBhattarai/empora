@@ -1,0 +1,301 @@
+/* ------------------------------------------------------------ e-signatures: writing a document from a sample */
+/* The workspace fills the wizard's content area; the editor and the right pane scroll on their own. Every flex and
+   grid child has min-width: 0 so nothing pushes past the right edge. */
+.hj-ws-root { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.hj-ws-grow { flex: 1 1 auto; min-width: 0; }
+.hj-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The slim bar: the title like a document's name, who it is for, ⋯, Use this document. */
+.hj-ws-bar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; }
+.hj-ws-doc-icon { flex: none; color: var(--mantine-color-dimmed); }
+.hj-ws-title { flex: 1 1 200px; min-width: 0; }
+.hj-ws-title input {
+  font-size: 17px; font-weight: 600; height: 34px; min-height: 34px; padding: 0 6px; border-radius: 6px;
+  text-overflow: ellipsis; transition: background 120ms, box-shadow 120ms;
+}
+.hj-ws-title input:hover { background: var(--hj-line-soft); }
+.hj-ws-title input:focus { background: var(--hj-line-soft); box-shadow: 0 0 0 2px var(--mantine-primary-color-light); }
+.hj-ws-tag { flex: none; }
+.hj-ws-more {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border-radius: 6px; color: var(--mantine-color-dimmed);
+}
+.hj-ws-more:hover { background: var(--hj-line-soft); color: var(--mantine-color-text); }
+.hj-ws-more:focus-visible, .hj-ws-split:focus-visible, .hj-tok:focus-visible, .hj-sp-cat:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 2px;
+}
+.hj-ws-use-short { display: none; }
+
+/* Slim notices: amber (details to fill in), blue (restore a draft). */
+.hj-ws-notice {
+  flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px 5px 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--mantine-color-orange-5) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mantine-color-orange-5) 32%, transparent);
+}
+.hj-ws-notice[data-tone='blue'] {
+  background: color-mix(in srgb, var(--mantine-color-blue-5) 11%, transparent);
+  border-color: color-mix(in srgb, var(--mantine-color-blue-5) 28%, transparent);
+}
+
+/* Sample gallery: search on top, categories on the left, compact cards on the right. */
+.hj-sp {
+  flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); gap: 10px 16px;
+}
+.hj-sp-search { grid-column: 1 / -1; max-width: 460px; }
+.hj-sp-nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; min-width: 0; }
+.hj-sp-cat {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+  font-size: 13.5px; transition: background 120ms; min-width: 0;
+}
+.hj-sp-cat-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-sp-cat:hover { background: var(--hj-line-soft); }
+.hj-sp-cat[data-active] { background: color-mix(in srgb, var(--mantine-color-blue-5) 14%, transparent); font-weight: 600; }
+.hj-sp-list { min-height: 0; min-width: 0; }
+.hj-sp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 2px 4px 16px 2px; }
+.hj-sp-card {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--hj-line); background: var(--mantine-color-body); transition: border-color 120ms, box-shadow 120ms;
+}
+.hj-sp-meta { min-width: 0; margin-top: 2px; }
+.hj-sp-card:hover, .hj-sp-card:focus-visible {
+  border-color: var(--mantine-color-blue-5); box-shadow: 0 2px 10px color-mix(in srgb, var(--mantine-color-blue-5) 16%, transparent);
+  outline: none;
+}
+.hj-sp-card:disabled { cursor: progress; }
+.hj-sp-blank { border-style: dashed; justify-content: center; }
+.hj-sp-blank svg { color: var(--mantine-color-blue-6); }
+
+/* Two columns: the editor (its share set by the splitter) and the right pane (Preview, Fill in, Letterhead). */
+.hj-ws {
+  flex: 1; min-height: 0; min-width: 0; display: grid;
+  grid-template-columns: minmax(0, var(--ws-split, 55%)) 10px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+}
+.hj-ws[data-narrow] { grid-template-columns: minmax(0, 1fr); }
+.hj-ws-edit, .hj-ws-pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.hj-ws-edit[hidden] { display: none; }
+.hj-ws-edit > .hj-doc-editor { flex: 1; }
+.hj-ws-split { cursor: col-resize; position: relative; touch-action: none; border-radius: 4px; }
+.hj-ws-split::after {
+  content: ''; position: absolute; top: 50%; left: 50%; width: 4px; height: 36px; transform: translate(-50%, -50%);
+  border-radius: 2px; background: var(--hj-line); transition: background 120ms;
+}
+.hj-ws-split:hover::after, .hj-ws-split:focus-visible::after { background: var(--mantine-primary-color-filled); }
+.hj-ws-pane { border: 1px solid var(--hj-line-soft); border-radius: 12px; overflow: hidden; background: var(--mantine-color-body); }
+.hj-ws-pane-head { flex: none; padding: 5px 6px; border-bottom: 1px solid var(--hj-line-soft); }
+.hj-ws-root .hj-ws-tabs .mantine-Tabs-list { gap: 2px; flex-wrap: nowrap; }
+.hj-ws-tabs .mantine-Tabs-tab { padding: 4px 10px; font-size: 13px; height: 28px; }
+.hj-ws-tabs .mantine-Tabs-tab:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: 1px; }
+.hj-ws-root > .hj-ws-tabs .mantine-Tabs-list {
+  padding: 3px; border-radius: 8px; background: var(--hj-line-soft);
+}
+.hj-ws-pane-body { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.hj-ws-pane-body[data-tab='preview'] { overflow: hidden; }
+
+/* Fill in and Letterhead: compact, a two-column grid that becomes one in a narrow pane. */
+.hj-fi { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-width: 0; container-type: inline-size; }
+.hj-fi-head { display: flex; flex-direction: column; gap: 0; margin-top: 4px; }
+.hj-fi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; min-width: 0; }
+.hj-fi-cell { min-width: 0; }
+.hj-fi-cell[data-wide] { grid-column: 1 / -1; }
+@container (max-width: 340px) { .hj-fi-grid { grid-template-columns: minmax(0, 1fr); } }
+.hj-fi .mantine-InputWrapper-label { display: flex; min-width: 0; width: 100%; }
+.hj-fi-label { display: flex; align-items: center; gap: 5px; min-width: 0; width: 100%; }
+.hj-fi-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-fi-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--mantine-color-orange-6); }
+.hj-fi-remove { flex: none; margin-left: auto; }
+.hj-fi-addlink { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.hj-fi-add { min-width: 0; }
+.hj-fi-set { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.hj-fi-set:disabled { opacity: 0.55; }
+.hj-fi-lines { display: flex; flex-direction: column; gap: 4px; }
+.hj-ws-logo {
+  flex: none; display: flex; align-items: center; justify-content: center; min-width: 64px; max-width: 120px; height: 44px;
+  padding: 3px 6px; border-radius: 6px; background: #fff; border: 1px solid var(--hj-line-soft);
+}
+.hj-ws-logo .mantine-Text-root { color: #868e96; }
+
+/* The editor: one-row toolbar, then the page (white paper) filling the column. */
+.hj-doc-editor {
+  min-height: 0; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--hj-line-soft); border-radius: 12px;
+  overflow: hidden; background: var(--mantine-color-body);
+}
+.hj-doc-tools {
+  flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 4px 6px; min-width: 0; overflow: hidden;
+  border-bottom: 1px solid var(--hj-line-soft); background: var(--mantine-color-body);
+}
+.hj-doc-tools > * { flex: none; }
+.hj-doc-tools-fill { flex: 1 1 0; min-width: 4px; }
+.hj-doc-sep { align-self: stretch; margin: 4px 3px; }
+.hj-doc-mt { display: inline-flex; }
+.hj-doc-style input { height: 28px; min-height: 28px; font-size: 13px; }
+.hj-ins-item {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 5px 8px; border-radius: 6px; font-size: 13px;
+}
+.hj-ins-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-ins-item:hover, .hj-ins-item:focus-visible { background: var(--hj-line-soft); outline: none; }
+.hj-ins-item svg { flex: none; color: var(--mantine-color-grape-6); }
+.hj-ins-add { margin-top: 4px; border-top: 1px solid var(--hj-line-soft); border-radius: 0 0 6px 6px; color: var(--mantine-primary-color-filled); }
+.hj-ins-add svg { color: inherit; }
+.hj-doc-picbar { flex: none; padding: 4px 8px; border-bottom: 1px solid var(--hj-line-soft); background: var(--hj-line-soft); }
+.hj-doc-desk { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 10px 10px 32px; background: var(--hj-line-soft); }
+.hj-doc-anchor { position: absolute; pointer-events: none; }
+/* The page: white paper as wide as the column (up to the paper's own width), margins like the PDF's. The sheet is
+   the paper (letterhead strip, then the text). */
+.hj-doc-sheet {
+  width: 100%; max-width: var(--page-w, 794px); min-height: calc(min(var(--page-w, 794px), 100%) * 1.3); margin: 0 auto;
+  padding: clamp(16px, 6%, 56px) clamp(16px, 7%, 64px); background: #fff; color: #17191e;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.06); border-radius: 2px;
+}
+.hj-doc-page {
+  min-height: 60%; font-family: Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.55; outline: none;
+  text-align: left; overflow-wrap: break-word; color: #17191e; border-radius: 2px;
+}
+.hj-doc-page:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--mantine-color-blue-4); }
+.hj-doc-page p, .hj-doc-page div { margin: 0 0 9px; }
+.hj-doc-page h1 { font-size: 22px; margin: 10px 0 8px; }
+.hj-doc-page h2 { font-size: 18.5px; margin: 10px 0 8px; }
+.hj-doc-page h3 { font-size: 16px; margin: 10px 0 8px; }
+.hj-doc-page ul, .hj-doc-page ol { margin: 0 0 9px; padding-left: 24px; }
+.hj-doc-page blockquote { margin: 0 0 9px 24px; color: #3d4350; }
+.hj-doc-page table { width: 100%; border-collapse: collapse; margin: 0 0 9px; table-layout: fixed; }
+.hj-doc-page td, .hj-doc-page th { vertical-align: top; padding: 4px; outline: 1px dashed #dee2e6; }
+.hj-doc-page hr { border: 0; border-top: 1px solid #9aa2ad; margin: 6px 0 12px; }
+.hj-doc-page img { max-width: 100%; height: auto; cursor: pointer; }
+.hj-doc-page img[data-selected] { outline: 2px solid var(--mantine-color-blue-5); outline-offset: 2px; }
+
+/* Placeholders and places to sign, on the white paper (so fixed colours, not themed). Quiet by default: a filled
+   value reads as running text with a faint green dotted underline, a detail Empora fills in a faint blue one; only
+   missing details are amber pills, an optional empty blank a small grey pill, places to sign violet pills. Moved or
+   removed whole; click (or Enter) to fill in or remove. */
+.hj-tok {
+  display: inline; padding: 0 3px; margin: 0; border-radius: 3px; font-size: inherit; line-height: inherit;
+  white-space: nowrap; user-select: all; cursor: pointer; color: inherit;
+  text-decoration: underline dotted #3b82f6; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: background 120ms;
+}
+.hj-tok:hover { background: rgba(59, 130, 246, 0.1); }
+.hj-tok:focus-visible { outline: 2px solid #3b82f6; outline-offset: 1px; }
+.hj-tok[data-state='filled'] { text-decoration-color: #2f9e44; }
+.hj-tok[data-state='filled']:hover { background: rgba(47, 158, 68, 0.1); }
+.hj-tok[data-state='missing'] {
+  background: #fff1dc; color: #9a4a00; font-weight: 500; text-decoration: underline dashed #e8890c; padding: 1px 5px;
+  box-shadow: inset 0 0 0 1px #ffd8a1;
+}
+.hj-tok[data-state='missing']:hover { background: #ffe5bd; }
+.hj-tok[data-state='optional'] {
+  background: #eef0f3; color: #4a5260; font-size: 0.88em; text-decoration: none; padding: 1px 5px;
+}
+.hj-tok[data-kind='place'] {
+  display: inline-block; background: #f3e8fb; color: #7a2a91; padding: 2px 8px; border: 1px dashed #c98ade;
+  font-size: 0.86em; font-weight: 500; text-decoration: none; line-height: 1.45;
+}
+.hj-tok[data-place='sign']::before, .hj-tok[data-place='initials']::before { content: '\270D\FE0E  '; white-space: pre; }
+/* The logo: its thumbnail when there is one. */
+.hj-tok[data-token='company.logo'] { text-decoration: none; }
+.hj-tok[data-logo] {
+  display: inline-block; vertical-align: middle; height: 34px; min-width: 34px; padding: 2px 6px; font-size: 0;
+  background: var(--hj-logo) left center / contain no-repeat content-box, rgba(59, 130, 246, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.25); width: 120px;
+}
+.hj-ce { min-width: 0; }
+
+/* The letterhead at the top of page 1, as the PDF draws it (not part of the text). */
+.hj-lh { margin: 0 0 18px; user-select: none; }
+.hj-lh-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.hj-lh-logo {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 48px; max-width: 40%;
+  border-radius: 4px; color: #6b7280; font-size: 12px;
+}
+.hj-lh-logo img { height: 46px; width: auto; max-width: 100%; object-fit: contain; display: block; }
+.hj-lh-logo[data-empty] { width: 104px; border: 1px dashed #b8bec8; background: #f8f9fa; }
+.hj-lh-logo:hover, .hj-lh-text:hover { background: rgba(59, 130, 246, 0.07); }
+.hj-lh-logo:focus-visible, .hj-lh-text:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.hj-lh-text { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 2px 4px; border-radius: 4px; color: #17191e; }
+.hj-lh-name { font-family: Helvetica, Arial, sans-serif; font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-lh-line { font-family: Helvetica, Arial, sans-serif; font-size: 11.5px; color: #4a5260; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-lh-rule { height: 2px; margin-top: 8px; background: var(--lh-accent, #9aa2ad); }
+.hj-lh-off {
+  display: flex; align-items: center; justify-content: center; gap: 6px; max-width: var(--page-w, 794px); margin: 0 auto 6px;
+}
+
+/* Preview: the PDF pages, the last one kept on screen while the next is made. */
+.hj-pv { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.hj-pv-bar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  padding: 3px 8px; border-bottom: 1px solid var(--hj-line-soft);
+}
+.hj-pv-count { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.hj-pv-error {
+  flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px 5px 10px;
+  color: var(--mantine-color-orange-light-color); background: var(--mantine-color-orange-light);
+  border-bottom: 1px solid var(--hj-line-soft);
+}
+.hj-pv-error svg { flex: none; }
+.hj-pv-error-text { flex: 1; min-width: 0; color: var(--mantine-color-text); }
+.hj-pv-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 16px; background: var(--hj-line-soft); }
+.hj-pv-pages { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.hj-pv-page { display: block; max-width: none; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); border-radius: 2px; }
+
+/* Narrow (one column with tabs): the bar keeps the button short. */
+@media (max-width: 1000px) {
+  .hj-sp { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .hj-sp-search { max-width: none; }
+  .hj-sp-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; align-items: center; }
+  .hj-sp-cat { flex: none; white-space: nowrap; }
+  .hj-sp-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}
+@media (max-width: 560px) {
+  .hj-ws-use-long { display: none; }
+  .hj-ws-use-short { display: inline; }
+  .hj-ws-title input { font-size: 15px; }
+}
+
+/* Guided fill at the toolbar's right end. */
+.hj-guide {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px 0 8px; margin-left: 4px;
+  border-radius: 999px; font-size: 12px; white-space: nowrap;
+}
+.hj-guide[data-tone='todo'] { background: color-mix(in srgb, var(--mantine-color-orange-5) 14%, transparent); }
+.hj-guide-count { font-weight: 600; color: var(--mantine-color-orange-light-color); }
+.hj-guide[data-tone='done'] { padding: 0 8px; color: var(--mantine-color-green-light-color); }
+
+/* The title in the wizard's header row: borderless, a pencil on hover. */
+.hj-ws-title .hj-ws-title-pen { opacity: 0; color: var(--mantine-color-dimmed); transition: opacity 120ms; }
+.hj-ws-title:hover .hj-ws-title-pen, .hj-ws-title:focus-within .hj-ws-title-pen { opacity: 1; }
+.hj-sw-slot .hj-ws-title { flex: 1 1 auto; width: 100%; }
+.hj-sw-slot .hj-ws-title input { font-size: 15px; height: 30px; min-height: 30px; }
+.hj-ws-pick-title { min-width: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hj-ws-root *, .hj-ws-root *::before, .hj-ws-root *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+
+/* "Add field": typed tiles in a grid, then the searchable details. */
+.hj-fp-head { font-size: 12px; font-weight: 600; color: var(--mantine-color-dimmed); padding: 8px 4px 4px; }
+.hj-fp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.hj-fp-tile {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 6px; font-size: 13px;
+  border: 1px solid var(--hj-line-soft); cursor: pointer; transition: background 120ms, border-color 120ms;
+}
+.hj-fp-tile > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-fp-tile svg { flex: none; color: var(--mantine-color-dimmed); }
+.hj-fp-tile:hover, .hj-fp-tile:focus-visible { background: var(--hj-line-soft); border-color: var(--hj-line); outline: none; }
+.hj-fp-tile:focus-visible { box-shadow: 0 0 0 2px var(--mantine-primary-color-filled); }
+.hj-fp-tile[draggable='true'] { cursor: grab; }
+.hj-fp-draft { display: flex; flex-direction: column; gap: 8px; }
+.hj-fp-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.hj-cal-toggle { flex: none; margin-left: auto; }
+.hj-cal-toggle .mantine-SegmentedControl-label { padding: 0 6px; font-size: 10.5px; line-height: 18px; }
+.hj-fi-remove + .hj-cal-toggle, .hj-cal-toggle + .hj-fi-remove { margin-left: 4px; }
+
+/* The recipient in the header row: "To: [avatar Name (code) ×]". */
+.hj-to { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 260px; }
+.hj-to-label { flex: none; }
+.hj-to-picker { flex: 1 1 auto; min-width: 140px; }
+.hj-to-avatar {
+  display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%;
+  font-size: 9.5px; font-weight: 700; background: var(--mantine-primary-color-light); color: var(--mantine-primary-color-light-color);
+}
+.hj-ce-emp { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--hj-line-soft); }
+@media (max-width: 1100px) { .hj-to-label { display: none; } .hj-to { flex-basis: 200px; } }

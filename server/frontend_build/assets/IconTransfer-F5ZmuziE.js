@@ -1,1 +1,0 @@
-import{w as e}from"./client-DY6YUk2y.js";var t=e(`outline`,`transfer`,`Transfer`,[[`path`,{d:`M20 10h-16l5.5 -6`,key:`svg-0`}],[`path`,{d:`M4 14h16l-5.5 6`,key:`svg-1`}]]);export{t};
