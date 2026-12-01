@@ -32,6 +32,16 @@ const HINT = {
   settings: 'Changes to company settings and lists: leave types, branches, job titles, roles, approval flows and more.',
 };
 
+/** A value as a short line: stored ciphertext is not shown, and a long text is cut with its full form on hover. */
+function shown(v) {
+  const t = String(v);
+  if (t.includes('"protected"')) return '(protected)';
+  return t.length > 90 ? `${t.slice(0, 90)}…` : t;
+}
+
+/** The full text on hover, except stored ciphertext. */
+const hover = (v) => (String(v).includes('"protected"') ? undefined : String(v));
+
 /** Before → after, one line a field, at most four with "+N more". */
 function Changes({ changes }) {
   const { lines, more } = changeLines(changes);
@@ -45,13 +55,13 @@ function Changes({ changes }) {
           </Text>
           {c.from !== null && c.from !== undefined ? (
             <>
-              <Text span size="sm" c="dimmed" td="line-through">
-                {c.from}
+              <Text span size="sm" c="dimmed" td="line-through" title={hover(c.from)}>
+                {shown(c.from)}
               </Text>{' '}
               →{' '}
             </>
           ) : null}
-          {c.to ?? '(cleared)'}
+          {c.to === null || c.to === undefined ? '(cleared)' : <span title={hover(c.to)}>{shown(c.to)}</span>}
         </Text>
       ))}
       {more ? (

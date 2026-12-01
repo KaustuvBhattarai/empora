@@ -112,7 +112,7 @@ export default function LeaveYearEndPage() {
       />
       <StatStrip stats={stats} label="Year-end summary" />
       <Group gap="xs" wrap="wrap" align="flex-end">
-        <DateField label="Leave years ended by" value={f.asOf} onChange={(v) => setF({ asOf: v || today })} w={200} maxDate={today} />
+        <DateField label="Leave years ended by" value={f.asOf} onChange={(v) => setF({ asOf: v || today })} w={250} maxDate={today} />
         <SegmentedControl value={f.show} onChange={(v) => setF({ show: v })} data={SHOW} aria-label="Show" />
       </Group>
       {f.show === 'payouts' ? <PayOuts /> : null}

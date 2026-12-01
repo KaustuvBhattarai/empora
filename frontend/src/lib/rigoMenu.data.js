@@ -2789,7 +2789,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Opening Leaves and Workdays",
-                "to": "/leave/balances",
+                "to": "/leave/balances?view=openings",
                 "desc": "Leave balances brought in when the company starts.",
                 "keywords": [
                   "opening leave"

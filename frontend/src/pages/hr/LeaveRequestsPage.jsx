@@ -279,21 +279,17 @@ export default function LeaveRequestsPage() {
               value={draft.from}
               onChange={(v) => setDraft((d) => ({ ...d, from: v }))}
               calendar={calendar}
-              display="iso"
-              placeholder="yyyy-mm-dd"
               aria-label="Start date"
               maxDate={draft.to ?? undefined}
-              w={146}
+              w={170}
             />
             <DateField
               value={draft.to}
               onChange={(v) => setDraft((d) => ({ ...d, to: v }))}
               calendar={calendar}
-              display="iso"
-              placeholder="yyyy-mm-dd"
               aria-label="End date"
               minDate={draft.from ?? undefined}
-              w={146}
+              w={170}
             />
             <Tooltip
               label={calendar === 'bs' ? 'Nepali calendar (BS). Switch to English (AD)' : 'English calendar (AD). Switch to Nepali (BS)'}
@@ -368,7 +364,7 @@ export default function LeaveRequestsPage() {
         rowLabel={(r) => `Open ${r.name_en}'s ${r.type_name.toLowerCase()} request`}
         emptyTitle={`No ${tab === 'all' ? '' : `${TABS.find((t) => t.value === tab)?.label.toLowerCase()} `}leave requests`}
         emptyHint="Change the dates or the other filters."
-        minWidth={1180}
+        columnsId="leave-requests"
         columns={[
           {
             key: 'emp',
@@ -422,14 +418,18 @@ export default function LeaveRequestsPage() {
             key: 'dur',
             header: h('Leave duration', 'duration'),
             label: 'Leave duration',
-            nowrap: true,
-            render: (r) => <Text size="sm">{durationLabel(r.days_requested, r.half_day)}</Text>,
+            render: (r) => (
+              <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
+                {durationLabel(r.days_requested, r.half_day)}
+              </Text>
+            ),
           },
           {
             key: 'hours',
             header: h('Hours', 'hours'),
             label: 'Hours',
             nowrap: true,
+            defaultHidden: true,
             render: (r) => (
               <Text size="sm" className="num">
                 {hoursLabel(r.hours)}

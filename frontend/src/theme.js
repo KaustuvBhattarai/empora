@@ -238,6 +238,8 @@ export function createEmporaTheme(accent = DEFAULT_ACCENT) {
       CloseButton: { defaultProps: { radius: 'xl', 'aria-label': 'Close' } },
       Paper: { defaultProps: { radius: 'lg', shadow: 'none' } },
       Card: { defaultProps: { radius: 'lg', shadow: 'none' } },
+      // A choice not made yet reads as a prompt, never as an empty box.
+      Select: { defaultProps: { placeholder: 'Select' } },
       Modal: {
         defaultProps: {
           radius: 'xl',

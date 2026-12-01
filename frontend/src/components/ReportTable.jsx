@@ -96,6 +96,8 @@ export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 52
     key: c.key,
     header: c.header,
     align: c.type === 'number' ? 'right' : 'left',
+    // A name never shrinks to a few letters beside many number columns.
+    ...(/^(name|employee|full_name|employee_name)$/i.test(c.key) ? { minWidth: 160 } : {}),
     render: (r) => reportCell(columnType(c), r[c.key]),
     sortValue: (r) => sortValueOf(columnType(c), r[c.key]),
   }));

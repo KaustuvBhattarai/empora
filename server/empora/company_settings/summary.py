@@ -34,6 +34,17 @@ def mins(v) -> str:
     return f'{v} min'
 
 
+def words(key) -> str:
+    """A stored key in sentence words: "mobile_clock_in" or "mobileClockIn" becomes "Mobile clock in"."""
+    import re
+    t = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', str(key).replace('_', ' ').replace('-', ' ')).strip().lower()
+    return t[:1].upper() + t[1:]
+
+
+def onoff(v) -> str:
+    return 'On' if v else 'Off'
+
+
 def _row(label: str, value) -> dict:
     return {'label': label, 'value': '—' if value is None or value == '' else str(value)}
 
@@ -53,7 +64,7 @@ def _leave(cid: str) -> list[dict]:
                 'encashable' if t['encashable'] else 'not encashable']
         if t['max_balance'] is not None:
             bits.append(f"cap {t['max_balance'].normalize():f} days")
-        rows.append(_row(t['name_en'], ', '.join(bits)))
+        rows.append(_row(t['name_en'], ', '.join(bits).capitalize()))
     return rows
 
 
@@ -66,15 +77,16 @@ def _attendance(cid: str) -> list[dict]:
                     .filter(mobile_clock_in__isnull=False))
     for b in sorted(set(branches), key=lambda b: b.name_en):
         rows.append(_row(f'Check-in at {b.name_en}', ', '.join(
-            f'{n} {"on" if v else "off"}' for n, v in (('web', b.web_clock_in), ('mobile', b.mobile_clock_in)) if v is not None)))
+            f'{n} {"on" if v else "off"}' for n, v in (('Web', b.web_clock_in), ('Mobile', b.mobile_clock_in)) if v is not None)))
     for s in Shift.objects.for_company(cid).order_by('code'):
         rows.append(_row(f'Shift {s.code}', f'{s.start_time:%H:%M} to {s.end_time:%H:%M}, grace in {mins(s.grace_in_min)}, '
                                             f'grace out {mins(s.grace_out_min)}'))
     lp = a['latePenalty']
     rows += [_row('Correction window', f"{a['regularisationBackdateDays']} days"),
              _row('Corrections a month', a['regularisationMonthlyCap']),
-             _row('Geofence', f.get('geofenceMode')), _row('Auto clock-out', mins(a['autoClockOutAfterMin']) if a['autoClockOutAfterMin'] else 'Off'),
-             _row('Late penalty', yes(lp.get('enabled')))]
+             _row('Geofence', {'off': 'Off', 'flag': 'Flag outside the area', 'block': 'Block outside the area'}.get(
+                 f.get('geofenceMode'), words(f.get('geofenceMode') or 'off'))), _row('Auto clock-out', mins(a['autoClockOutAfterMin']) if a['autoClockOutAfterMin'] else 'Off'),
+             _row('Late penalty', onoff(lp.get('enabled')))]
     return rows
 
 
@@ -111,13 +123,13 @@ def _portal(cid: str) -> list[dict]:
     from empora.features.service import disabled_features
     p = _setting(cid, 'payroll.policy')
     off = sorted(disabled_features(cid))
-    return [_row('Payslips published on lock', yes(p['publishOnLock'])), _row('Modules switched off', ', '.join(off) or 'None')]
+    return [_row('Payslips published on lock', yes(p['publishOnLock'])), _row('Modules switched off', ', '.join(words(k) for k in off) or 'None')]
 
 
 def _directory(cid: str) -> list[dict]:
     from empora.people.directory_policy import directory_settings
     d = directory_settings(cid)
-    return [_row('Directory shown to employees', yes(d['enabled'])), _row('Fields', ', '.join(d['fields'])),
+    return [_row('Directory shown to employees', yes(d['enabled'])), _row('Fields', ', '.join(words(k) for k in d['fields'])),
             _row('Visibility', {'company': 'Everyone', 'branch': 'Branch colleagues', 'department': 'Department colleagues'}[d['visibility']]),
             _row('People left out', len(d['hiddenEmployeeIds'])), _row('People who see everyone', len(d['seeAllEmployeeIds'])),
             _row('Job levels that see everyone', len(d['seeAllLevelIds']))]
