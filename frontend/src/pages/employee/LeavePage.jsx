@@ -34,6 +34,7 @@ import { StatusBadge, statusLabel } from '../../components/StatusBadge';
 import { holidayMap } from '../../lib/bs';
 import { fmtAd, fmtDateShort, fmtTime, NPT_OFFSET_MIN, todayNpt, addDays } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { reasonRequired, ruleMessage, stillOffered, typeOptions, windowAndMinimum } from '../../lib/leaveRequestRules';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
@@ -103,10 +104,13 @@ export function LeaveApplyForm({
   assign = false, // HR assigns the leave: approved at once, or sent for approval (LV-9)
   editing = null, // an approved request being edited by HR: its row (LV-10)
 }) {
+  // Only the types the person can be given on the first day (LV-8): their gender, status and the type's own switches.
+  // HR assigning also sees the ones employees cannot request. The full list is kept for a request being edited.
   const types = useQuery(() => leaveApi.types(), []);
+  const [from, setFrom] = useState(editing?.from_date ?? initialDate ?? todayNpt());
+  const eligible = useQuery(() => leaveApi.eligibleTypes({ employeeId, on: from }), [employeeId, from]);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
   const [typeId, setTypeId] = useState(editing?.leave_type_id ?? initialTypeId);
-  const [from, setFrom] = useState(editing?.from_date ?? initialDate ?? todayNpt());
   const [to, setTo] = useState(editing?.to_date ?? initialDate ?? todayNpt());
   const [calendar, setCalendarState] = useState(readCalendar);
   const [duration, setDuration] = useState(editing ? (editing.half_day ?? (editing.hours != null ? 'hours' : 'full')) : 'full');
@@ -136,7 +140,14 @@ export function LeaveApplyForm({
   const cal = useQuery(() => shiftApi.calendar(addDays(todayNpt(), -60), addDays(todayNpt(), 120), employeeId), [employeeId]);
   const holidays = useMemo(() => new Map([...holidayMap(cal.data?.days)].map(([d, h]) => [d, h.label])), [cal.data]);
 
-  const selectedType = (types.data?.types ?? []).find((lt) => lt.id === typeId);
+  const editingType = editing ? (types.data?.types ?? []).find((lt) => lt.id === editing.leave_type_id) : null;
+  const offered = eligible.data?.types;
+  const selectedType = (offered ?? []).find((lt) => lt.id === typeId) ?? (types.data?.types ?? []).find((lt) => lt.id === typeId);
+  // A choice the person is no longer offered (another first day, another person) is dropped, never sent.
+  useEffect(() => {
+    if (!offered || !typeId || editing?.leave_type_id === typeId) return;
+    if (!stillOffered(offered, typeId)) setTypeId(null);
+  }, [offered]); // eslint-disable-line react-hooks/exhaustive-deps
   const canClaim = !editing && !!selectedType?.comp_claims;
   const isClaim = claim && canClaim;
   const single = !!from && from === to;
@@ -151,6 +162,21 @@ export function LeaveApplyForm({
     ...(mode === 'first_half' || mode === 'second_half' ? { halfDay: mode } : {}),
     ...(mode === 'hours' && toTime ? { fromTime, toTime } : {}),
   });
+
+  // The type's own rules, shown before sending (LV-8): the window, the least days and the reason. HR assigning skips the
+  // first two, as the server does.
+  const needReason = reasonRequired(selectedType);
+  const ruleProblems = useMemo(
+    () =>
+      windowAndMinimum(selectedType, {
+        from,
+        today: todayNpt(),
+        days: preview?.days ?? null,
+        wholeDay: mode === 'full' && !isClaim,
+        assign,
+      }),
+    [selectedType, from, preview, mode, isClaim, assign],
+  );
 
   const setCalendar = (c) => {
     setCalendarState(c);
@@ -193,7 +219,13 @@ export function LeaveApplyForm({
     to: !to ? 'Choose the last day' : from && to < from ? 'The last day is before the first' : null,
     leaveTypeId: typeId ? null : 'Choose a leave type',
     fromTime: mode === 'hours' && !toTime ? 'Give a start time and how long, ending before midnight' : null,
-    reason: reason.trim() ? null : isClaim ? 'Say what the compensatory leave is for' : 'Say why you are taking leave',
+    reason:
+      reason.trim() || (!needReason && !isClaim)
+        ? null
+        : isClaim
+          ? 'Say what the compensatory leave is for'
+          : 'Say why you are taking leave',
+    ...(ruleMessage(ruleProblems, 'from') ? { from: ruleMessage(ruleProblems, 'from') } : {}),
   });
   const submit = async () => {
     setBusy(true);
@@ -288,7 +320,7 @@ export function LeaveApplyForm({
               aria-label="From date"
               holidays={holidays}
               required
-              error={fb.errors.from}
+              error={fb.errors.from || ruleMessage(ruleProblems, 'from')}
               w={150}
             />
             <DateField
@@ -347,7 +379,8 @@ export function LeaveApplyForm({
           }}
           placeholder="Choose a leave type"
           error={fb.errors.leaveTypeId}
-          data={(types.data?.types ?? []).map((lt) => ({ value: lt.id, label: lt.name_en }))}
+          data={typeOptions(offered, editingType)}
+          nothingFoundMessage={eligible.loading ? 'Loading' : 'No leave type is open to this person on that day'}
           w={260}
         />
         {typeId && left !== undefined && left !== null ? (
@@ -356,6 +389,11 @@ export function LeaveApplyForm({
           </Badge>
         ) : null}
       </Group>
+      {ruleMessage(ruleProblems, 'days') ? (
+        <Text size="sm" c="orange.8">
+          {ruleMessage(ruleProblems, 'days')}
+        </Text>
+      ) : null}
       {canClaim ? (
         <Radio.Group value={isClaim ? 'add' : 'take'} onChange={(v) => setClaim(v === 'add')} aria-label="Compensatory leave">
           <Group gap="lg">
@@ -455,7 +493,7 @@ export function LeaveApplyForm({
       ) : null}
       <Textarea
         label="Reason"
-        required
+        required={needReason || isClaim}
         value={reason}
         onChange={(e) => {
           setReason(e.currentTarget.value);
