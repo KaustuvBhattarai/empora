@@ -1,4 +1,5 @@
 import {
+  ActionIcon,
   Alert,
   Badge,
   Box,
@@ -7,6 +8,7 @@ import {
   Code,
   CopyButton,
   Group,
+  Menu,
   Modal,
   MultiSelect,
   PasswordInput,
@@ -19,7 +21,7 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { Drawer } from '@/components/Panel';
-import { IconCheck, IconCopy, IconPlus, IconPrinter, IconSearch, IconUsersPlus } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconDots, IconPlus, IconPrinter, IconSearch, IconUsersPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { auth as authApi, employees as empApi, settings as settingsApi } from '../../api';
@@ -591,7 +593,14 @@ export default function UsersPage() {
                   </Group>
                 ),
               },
-              { key: 'code', header: 'Code', nowrap: true, sortValue: (u) => u.emp_code, render: (u) => u.emp_code ?? '—' },
+              {
+                key: 'code',
+                header: 'Code',
+                nowrap: true,
+                defaultHidden: true,
+                sortValue: (u) => u.emp_code,
+                render: (u) => u.emp_code ?? '—',
+              },
               {
                 key: 'roles',
                 header: 'Roles',
@@ -643,8 +652,8 @@ export default function UsersPage() {
               {
                 key: 'emp',
                 header: 'Employee record',
-                width: 140,
-                minWidth: 140,
+                width: 150,
+                minWidth: 150,
                 sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
                 render: (u) =>
                   isAdmin && !u.membership ? (
@@ -708,7 +717,8 @@ export default function UsersPage() {
               {
                 key: 'last',
                 header: 'Last sign-in',
-                minWidth: 90,
+                nowrap: true,
+                minWidth: 110,
                 sortValue: (u) => u.last_login_at,
                 sortFirst: 'desc',
                 render: (u) => (
@@ -759,59 +769,50 @@ export default function UsersPage() {
                 key: 'a',
                 header: '',
                 align: 'right',
-                render: (u) => (
-                  <Group gap={4} justify="flex-end" wrap="nowrap">
-                    {u.can_invite ? (
-                      <Button size="xs" variant="subtle" onClick={() => setInviting([u])}>
-                        {u.status === 'pending' ? 'Invite' : 'Invite again'}
-                      </Button>
-                    ) : null}
-                    {u.can_reset_password && u.status === 'active' ? (
-                      <Button size="xs" variant="subtle" onClick={() => openPasswordReset(u)}>
-                        Reset password
-                      </Button>
-                    ) : null}
-                    {isAdmin && !u.membership && u.id !== me?.id ? (
-                      <Button size="xs" variant="subtle" onClick={() => setLoginFor(u)}>
-                        Change login
-                      </Button>
-                    ) : null}
-                    {isAdmin && u.status === 'pending' ? (
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        color="red"
-                        onClick={async () => {
-                          try {
-                            await authApi.updateUser(u.id, { status: 'disabled' });
-                            await q.reload();
-                          } catch (e) {
-                            toast.err(e);
-                          }
-                        }}
-                      >
-                        Disable
-                      </Button>
-                    ) : null}
-                    {isAdmin && u.status !== 'pending' ? (
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        color={u.status === 'active' ? 'red' : 'gray'}
-                        onClick={async () => {
-                          try {
-                            await authApi.updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' });
-                            await q.reload();
-                          } catch (e) {
-                            toast.err(e);
-                          }
-                        }}
-                      >
-                        {u.status === 'active' ? 'Disable' : 'Activate'}
-                      </Button>
-                    ) : null}
-                  </Group>
-                ),
+                render: (u) => {
+                  const setStatus = async (status) => {
+                    try {
+                      await authApi.updateUser(u.id, { status });
+                      await q.reload();
+                    } catch (e) {
+                      toast.err(e);
+                    }
+                  };
+                  const canInvite = u.can_invite;
+                  const canReset = u.can_reset_password && u.status === 'active';
+                  const canLogin = isAdmin && !u.membership && u.id !== me?.id;
+                  const canDisable = isAdmin;
+                  if (!canInvite && !canReset && !canLogin && !canDisable) return null;
+                  return (
+                    <Menu position="bottom-end" withinPortal>
+                      <Menu.Target>
+                        <ActionIcon variant="subtle" color="gray" aria-label={`More actions for ${u.name}`}>
+                          <IconDots size={18} stroke={1.6} />
+                        </ActionIcon>
+                      </Menu.Target>
+                      <Menu.Dropdown>
+                        {canInvite ? (
+                          <Menu.Item onClick={() => setInviting([u])}>{u.status === 'pending' ? 'Invite' : 'Invite again'}</Menu.Item>
+                        ) : null}
+                        {canReset ? <Menu.Item onClick={() => openPasswordReset(u)}>Reset password</Menu.Item> : null}
+                        {canLogin ? <Menu.Item onClick={() => setLoginFor(u)}>Change login</Menu.Item> : null}
+                        {isAdmin && u.status === 'pending' ? (
+                          <Menu.Item color="red" onClick={() => setStatus('disabled')}>
+                            Disable
+                          </Menu.Item>
+                        ) : null}
+                        {isAdmin && u.status !== 'pending' ? (
+                          <Menu.Item
+                            color={u.status === 'active' ? 'red' : undefined}
+                            onClick={() => setStatus(u.status === 'active' ? 'disabled' : 'active')}
+                          >
+                            {u.status === 'active' ? 'Disable' : 'Activate'}
+                          </Menu.Item>
+                        ) : null}
+                      </Menu.Dropdown>
+                    </Menu>
+                  );
+                },
               },
             ]}
           />
