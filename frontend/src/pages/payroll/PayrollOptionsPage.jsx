@@ -220,6 +220,7 @@ function ResetRuleCard() {
             onChange={setCodes}
             data={q.data.heads.map((h) => ({ value: h.code, label: h.name }))}
             searchable
+            placeholder={codes.length ? undefined : 'Choose the pay heads to stop'}
           />
         </Group>
         <Group justify="flex-end">
