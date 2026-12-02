@@ -2,6 +2,7 @@ import {
   ActionIcon,
   Anchor,
   Button,
+  Divider,
   Group,
   Menu,
   Modal,
@@ -29,6 +30,7 @@ import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters, withFilters } from '../../lib/useUrlFilters';
 import { JobForm } from './JobForm';
 import { ICON, JobStatusBadge } from './shared';
+import { WebsiteWebhook } from './WebsiteWebhook';
 
 function careersUrl(jobId, code) {
   const base = `${window.location.origin}/careers${jobId ? `/${jobId}` : ''}`;
@@ -80,6 +82,9 @@ function PolicyModal({ opened, onClose }) {
           value={p.retentionDays}
           onChange={(v) => setP({ ...p, retentionDays: Number(v) || 180 })}
         />
+        <Divider />
+        <WebsiteWebhook opened={opened} />
+        <Divider />
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             Cancel

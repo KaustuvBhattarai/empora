@@ -1,4 +1,4 @@
-import { get, patch, post, put } from './client';
+import { del, get, patch, post, put } from './client';
 
 const enc = encodeURIComponent;
 
@@ -35,6 +35,11 @@ export const hiring = {
   reports: (q = {}) => get('/hiring/reports', q),
   policy: () => get('/hiring/policy'),
   setPolicy: (b) => put('/hiring/policy', b),
+  /** The careers webhook for the company website: its key (shown once when made) and the websites allowed. */
+  webhook: () => get('/hiring/webhook'),
+  newWebhookKey: () => post('/hiring/webhook'),
+  setWebhookOrigins: (origins) => put('/hiring/webhook', { origins }),
+  removeWebhookKey: () => del('/hiring/webhook'),
 };
 
 export const careers = {
