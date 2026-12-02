@@ -1,0 +1,922 @@
+/* ---------------------------------------------------------------------------------------------------------------------
+   The org chart's node view (pages/people/orgchart). A calm stage on the page: a dotted grid that scales with the zoom,
+   solid cards for people, quiet hairline connectors, and one accent for what is selected. Glass only for what floats
+   over it (the search, the filters, the capsule of controls, the minimap). Theme variables only; light, dark and black
+   (docs/design-system.md). Motion eases on --hj-ease and stops under reduced motion.
+   ------------------------------------------------------------------------------------------------------------------ */
+
+.oc-stage {
+  --oc-link: color-mix(in srgb, var(--hj-line-strong) 52%, transparent);
+  --oc-dot: color-mix(in srgb, var(--hj-line-strong) 34%, transparent);
+  --oc-card-line: var(--hj-line-soft);
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  height: clamp(460px, calc(100dvh - var(--hj-header-h) - 178px), 1600px);
+  overflow: hidden;
+  border-radius: var(--hj-radius-container);
+  border: 1px solid var(--hj-line-soft);
+  /* A soft wash of light from above: the stage is lit, the page around it is not. */
+  background: radial-gradient(120% 70% at 50% -8%, var(--hj-surface) 0%, transparent 62%), var(--hj-canvas);
+  box-shadow: inset 0 1px 0 var(--hj-line-soft);
+}
+:root[data-mantine-color-scheme='dark'] .oc-stage {
+  --oc-link: color-mix(in srgb, var(--hj-line-strong) 70%, transparent);
+  --oc-dot: color-mix(in srgb, var(--hj-line-strong) 40%, transparent);
+  background: radial-gradient(120% 70% at 50% -8%, var(--hj-sunken) 0%, transparent 60%), var(--hj-canvas);
+}
+:root[data-mantine-color-scheme='dark'][data-hj-dark='black'] .oc-stage {
+  --oc-card-line: var(--hj-line);
+  background: radial-gradient(120% 70% at 50% -8%, var(--hj-surface) 0%, transparent 55%), var(--hj-canvas);
+}
+.oc-stage[data-full],
+.oc-stage:fullscreen {
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+
+/* The title line under the page title: the company and its headcount, in the Empora name's face. */
+.oc-headline {
+  font-family: var(--hj-display);
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--hj-text-2);
+}
+
+/* ------------------------------------------------------------ viewport, grid and world */
+
+.oc-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+.oc-viewport[data-panning] {
+  cursor: grabbing;
+}
+.oc-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, var(--oc-dot) 1px, transparent 1.6px);
+  background-size: 24px 24px;
+}
+.oc-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+/* ------------------------------------------------------------ connectors */
+
+.oc-links {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.oc-links path {
+  fill: none;
+  stroke: var(--oc-link);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  transition: d 320ms var(--hj-ease);
+}
+.oc-links .oc-chain {
+  stroke: var(--hj-accent);
+  stroke-width: 2;
+}
+
+/* ------------------------------------------------------------ a person */
+
+.oc-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  outline: none;
+  cursor: pointer;
+  transition:
+    transform 320ms var(--hj-ease),
+    opacity 220ms var(--hj-ease-out);
+}
+@starting-style {
+  .oc-node {
+    opacity: 0;
+  }
+}
+.oc-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px 0 15px;
+  background: var(--hj-surface);
+  border: 1px solid var(--oc-card-line);
+  border-radius: 16px;
+  box-shadow: var(--hj-shadow-card);
+  transition:
+    transform 240ms var(--hj-ease-out),
+    box-shadow 240ms var(--hj-ease-out),
+    border-color 240ms var(--hj-ease-out);
+}
+.oc-node:hover .oc-card {
+  transform: translateY(-2px);
+  box-shadow: var(--hj-shadow-float);
+}
+.oc-viewport[data-panning] .oc-node,
+.oc-viewport[data-panning] .oc-cap {
+  cursor: grabbing;
+}
+.oc-viewport[data-moving] .oc-node:hover .oc-card {
+  transform: none;
+  box-shadow: var(--hj-shadow-card);
+}
+.oc-node:focus-visible .oc-card {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 3px;
+}
+
+/* The top of the chart: a larger card with a lit rim along its top edge. */
+.oc-node[data-root] .oc-card {
+  gap: 16px;
+  padding: 0 20px 0 18px;
+  border-radius: 18px;
+  background:
+    linear-gradient(90deg, transparent 12%, var(--oc-rim, var(--hj-line)) 50%, transparent 88%) top / 100% 1px no-repeat,
+    linear-gradient(180deg, var(--hj-fill-soft), transparent 46%),
+    var(--hj-surface);
+}
+:root[data-mantine-color-scheme='dark'] .oc-node[data-root] .oc-card {
+  --oc-rim: var(--hj-glass-edge);
+}
+
+/* Selected: an accent ring and a soft halo. The people above them carry a trace of it. */
+.oc-node[data-selected] {
+  z-index: 2;
+}
+.oc-node[data-selected] .oc-card {
+  border-color: var(--hj-accent);
+  box-shadow:
+    0 0 0 1px var(--hj-accent),
+    0 0 0 6px var(--hj-focus),
+    var(--hj-shadow-float);
+}
+.oc-node[data-chain] .oc-card {
+  border-color: color-mix(in srgb, var(--hj-accent) 42%, var(--oc-card-line));
+}
+
+/* The avatar sits in a ring of the card's own colour, then a hairline. */
+.oc-av {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--hj-surface),
+    0 0 0 3px var(--hj-line);
+}
+/* Away today: a small dot on the photo. On leave, travelling or in the field is the warning colour; from home is quiet. */
+.oc-away {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--hj-warning);
+  box-shadow: 0 0 0 2.5px var(--hj-surface);
+}
+.oc-away[data-kind='wfh'] {
+  background: var(--hj-line-strong);
+}
+.oc-node[data-root] .oc-away {
+  width: 15px;
+  height: 15px;
+}
+
+.oc-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.oc-dept,
+.oc-name,
+.oc-title,
+.oc-tags {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.oc-dept {
+  margin-bottom: 3px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 12px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--hj-muted);
+}
+.oc-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 19px;
+  letter-spacing: -0.012em;
+  color: var(--mantine-color-text);
+}
+.oc-title {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--hj-text-2);
+}
+.oc-tags {
+  display: flex;
+  gap: 10px;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--hj-muted);
+}
+.oc-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+/* Tags are whole words; only the last one gives way, with an ellipsis. */
+.oc-tag:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.oc-tag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.oc-tag::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.oc-node[data-root] .oc-dept {
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+.oc-node[data-root] .oc-name {
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.016em;
+}
+.oc-node[data-root] .oc-title {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Show or hide the team: a capsule straddling the bottom edge ("+12" while closed), or the right edge in a column. */
+.oc-cap {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  z-index: 1;
+  transform: translate(-50%, 50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line);
+  box-shadow: 0 1px 3px var(--hj-line-soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--hj-text-2);
+  cursor: pointer;
+  transition:
+    background-color 160ms,
+    color 160ms,
+    border-color 160ms;
+}
+.oc-cap[data-open] {
+  padding: 0;
+  color: var(--hj-muted);
+}
+.oc-cap:hover {
+  background: var(--hj-hover);
+  border-color: var(--hj-line-strong);
+  color: var(--mantine-color-text);
+}
+.oc-node[data-stacked] .oc-cap {
+  left: auto;
+  right: 0;
+  bottom: 50%;
+  transform: translate(50%, 50%);
+}
+.oc-node[data-selected] .oc-cap,
+.oc-node[data-chain] .oc-cap[data-open] {
+  border-color: var(--hj-accent);
+  color: var(--hj-accent-text);
+}
+
+/* ------------------------------------------------------------ an open role */
+
+.oc-role .oc-card {
+  background: color-mix(in srgb, var(--hj-surface) 55%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--hj-line-strong) 70%, transparent);
+  box-shadow: none;
+}
+.oc-role:hover .oc-card {
+  background: var(--hj-surface);
+  box-shadow: var(--hj-shadow-card);
+}
+.oc-role-av {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px dashed color-mix(in srgb, var(--hj-line-strong) 70%, transparent);
+  box-shadow: none;
+  color: var(--hj-muted);
+}
+.oc-role .oc-name {
+  font-weight: 500;
+  color: var(--hj-text-2);
+}
+.oc-role .oc-title {
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------ groups (no manager set, open roles) */
+
+.oc-group {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 26px;
+  background: var(--hj-fill-soft);
+  border: 1px solid var(--hj-line-soft);
+}
+/* The label sits in the group's own header band (layout.js groupHeader, 44 px). */
+.oc-group-label {
+  position: absolute;
+  left: 24px;
+  top: 17px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------ level of detail (set on the world by the zoom) */
+
+/* Compact: photo and name only, the name drawn larger so it stays legible from afar. */
+.oc-world[data-lod='compact'] :is(.oc-dept, .oc-title, .oc-tags) {
+  display: none;
+}
+.oc-world[data-lod='compact'] .oc-name {
+  font-size: 30px;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.oc-world[data-lod='compact'] .oc-node[data-root] .oc-name {
+  font-size: 36px;
+  line-height: 40px;
+}
+.oc-world[data-lod='compact'] .oc-cap {
+  transform: translate(-50%, 50%) scale(1.5);
+}
+.oc-world[data-lod='compact'] .oc-node[data-stacked] .oc-cap {
+  transform: translate(50%, 50%) scale(1.5);
+}
+
+/* Block: from far away a card is its shape; a photo disc and two bars stand in for the words. */
+.oc-world[data-lod='block'] .oc-card > * {
+  visibility: hidden;
+}
+.oc-world[data-lod='block'] .oc-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 37px 50%, var(--oc-block) 22px, transparent 23px),
+    linear-gradient(var(--oc-block), var(--oc-block)) 74px calc(50% - 10px) / 58% 14px no-repeat,
+    linear-gradient(var(--oc-block-2), var(--oc-block-2)) 74px calc(50% + 12px) / 40% 10px no-repeat;
+}
+.oc-world[data-lod='block'] {
+  --oc-block: var(--hj-fill-strong);
+  --oc-block-2: var(--hj-fill);
+}
+.oc-world[data-lod='block'] .oc-node[data-selected] .oc-card::after,
+.oc-world[data-lod='block'] .oc-node[data-chain] .oc-card::after {
+  --oc-block: var(--hj-accent);
+  --oc-block-2: var(--hj-focus);
+}
+.oc-world[data-lod='block'] .oc-cap {
+  transform: translate(-50%, 50%) scale(2.6);
+}
+.oc-world[data-lod='block'] .oc-node[data-stacked] .oc-cap {
+  transform: translate(50%, 50%) scale(2.6);
+}
+.oc-world[data-lod='block'] .oc-group-label {
+  font-size: 30px;
+}
+
+/* ------------------------------------------------------------ filters: the rest steps back */
+
+.oc-world[data-filtered] .oc-node[data-dim] {
+  opacity: 0.28;
+}
+.oc-world[data-filtered] .oc-node[data-dim] .oc-card {
+  box-shadow: none;
+  filter: grayscale(1);
+}
+
+/* ------------------------------------------------------------ motion */
+
+/* The first drawing: each level rises into place after the one above it. */
+@keyframes oc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes oc-fade {
+  from {
+    opacity: 0;
+  }
+}
+.oc-world[data-enter] .oc-card {
+  animation: oc-rise 620ms var(--hj-ease-out) backwards;
+  animation-delay: calc(var(--oc-d, 0) * 120ms + var(--oc-i, 0) * 22ms);
+}
+.oc-world[data-enter] .oc-cap {
+  animation: oc-fade 400ms var(--hj-ease-out) backwards;
+  animation-delay: calc(var(--oc-d, 0) * 120ms + 320ms);
+}
+.oc-world[data-enter] .oc-links,
+.oc-world[data-enter] .oc-group {
+  animation: oc-fade 900ms var(--hj-ease-out) 260ms backwards;
+}
+
+/* Found: a ring of the accent widens from the card and fades, twice. Two names so the same card can pulse again. */
+@keyframes oc-pulse-a {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--hj-accent) 50%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 22px transparent;
+  }
+}
+@keyframes oc-pulse-b {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--hj-accent) 50%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 22px transparent;
+  }
+}
+.oc-node[data-pulse] .oc-card::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: oc-pulse-a 1100ms var(--hj-ease-out) 520ms 2 backwards;
+}
+.oc-node[data-pulse='b'] .oc-card::before {
+  animation-name: oc-pulse-b;
+}
+
+/* ------------------------------------------------------------ floating controls (glass) */
+
+.oc-top {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 236px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.oc-top-row,
+.oc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+.oc-search {
+  width: 300px;
+}
+.oc-filter {
+  width: 168px;
+}
+.oc-stage .oc-field {
+  height: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hj-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+  font-size: 14px;
+  color: var(--mantine-color-text);
+}
+.oc-stage .oc-field:focus,
+.oc-stage .oc-field:focus-visible {
+  box-shadow:
+    inset 0 0 0 1px var(--hj-accent),
+    0 0 0 4px var(--hj-focus),
+    var(--hj-shadow-float);
+}
+.oc-stage .oc-filter .oc-field {
+  padding-left: 16px;
+}
+.oc-stage .oc-filter .oc-field:not(:placeholder-shown) {
+  font-weight: 500;
+}
+.oc-kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--hj-line);
+  font-family: var(--mantine-font-family);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hj-muted);
+}
+.oc-clear {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--hj-fill);
+  color: var(--hj-text-2);
+}
+.oc-round {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--mantine-color-text);
+}
+.oc-round[data-active] {
+  color: var(--hj-accent-text);
+  box-shadow:
+    inset 0 0 0 1.5px var(--hj-accent),
+    var(--hj-shadow-float);
+}
+
+/* Glass popovers: search results, filter lists, the export menu. */
+.oc-stage .oc-pop {
+  border: 0;
+  border-radius: 16px;
+  padding: 6px;
+  background: var(--hj-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-pane);
+}
+.oc-results {
+  min-width: 320px;
+}
+.oc-stage .oc-result {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 10px 7px 7px;
+  border-radius: 11px;
+}
+.oc-stage .oc-result[data-combobox-selected],
+.oc-stage .oc-result:hover {
+  background: var(--hj-selected);
+}
+.oc-result-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.oc-result-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.oc-result-sub {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--hj-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.oc-result-empty {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--hj-muted);
+}
+.oc-filter-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 240px;
+}
+.oc-filter-pop .oc-filter {
+  width: 100%;
+}
+.oc-filter-pop .oc-field {
+  box-shadow: inset 0 0 0 1px var(--hj-line);
+}
+
+/* "Focused on X · Clear" and the filter's count. */
+.oc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 5px 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--hj-text-2);
+}
+.oc-chip strong {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.oc-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hj-accent);
+}
+.oc-chip-act {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hj-accent-text);
+}
+.oc-chip-act:hover {
+  background: var(--hj-fill);
+}
+
+/* The capsule at the bottom centre. */
+.oc-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 4;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  padding: 0 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.oc-group-b,
+.oc-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.oc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mantine-color-text);
+  transition: background-color 140ms;
+}
+.oc-btn:hover:not(:disabled),
+.oc-seg-btn:hover {
+  background: var(--hj-fill);
+}
+.oc-btn[data-busy] {
+  color: var(--hj-muted);
+}
+.oc-btn[data-wide] {
+  padding: 0 12px;
+}
+.oc-zoom {
+  min-width: 54px;
+  color: var(--hj-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.oc-word {
+  font-weight: 600;
+}
+.oc-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 5px;
+  background: var(--hj-line);
+}
+.oc-seg-label {
+  margin: 0 5px 0 6px;
+  font-size: 12px;
+  color: var(--hj-glass-muted);
+}
+.oc-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hj-text-2);
+  transition:
+    background-color 140ms,
+    color 140ms;
+}
+.oc-seg-btn[aria-pressed='true'] {
+  background: var(--hj-fill-strong);
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+.oc-seg-icon {
+  padding: 0 11px 0 9px;
+}
+.oc-seg-menu {
+  display: flex;
+  padding: 2px 6px 6px;
+}
+.oc-seg-menu .oc-seg-btn {
+  flex: 1;
+}
+
+/* The minimap: bottom right, out of the capsule's way; only where the stage is wide enough for both. */
+.oc-mini {
+  position: absolute;
+  right: 16px;
+  bottom: 18px;
+  z-index: 3;
+  width: 196px;
+  height: 128px;
+  padding: 8px;
+  border-radius: 18px;
+}
+.oc-mini svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: none;
+}
+.oc-mini-nodes {
+  fill: var(--hj-line-strong);
+}
+.oc-mini-sel {
+  fill: var(--hj-accent);
+}
+.oc-mini-view {
+  fill: color-mix(in srgb, var(--hj-accent) 6%, transparent);
+  stroke: var(--hj-accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+@container (max-width: 1040px) {
+  .oc-mini {
+    display: none;
+  }
+  .oc-top {
+    right: 16px;
+  }
+}
+
+/* ------------------------------------------------------------ loading */
+
+.oc-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 64px;
+}
+.oc-skel-row {
+  display: flex;
+  gap: 24px;
+}
+.oc-skel-card {
+  width: 248px;
+  height: 92px;
+}
+.oc-skel-card[data-root] {
+  width: 288px;
+  height: 112px;
+}
+
+/* ------------------------------------------------------------ phones */
+
+@media (max-width: 47.99em) {
+  .oc-stage {
+    height: calc(100dvh - var(--hj-header-h) - 168px);
+    min-height: 420px;
+    border-radius: 20px;
+  }
+  .oc-top {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+  }
+  .oc-top-row {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .oc-search {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+  .oc-bar {
+    bottom: 12px;
+    height: 44px;
+    padding: 0 5px;
+  }
+  .oc-skel-card {
+    width: 26vw;
+  }
+  .oc-skel-card[data-root] {
+    width: 44vw;
+  }
+}
+
+/* ------------------------------------------------------------ comfort settings and print */
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-node,
+  .oc-card,
+  .oc-links path {
+    transition: none;
+  }
+  .oc-world[data-enter] :is(.oc-card, .oc-cap, .oc-links, .oc-group),
+  .oc-node[data-pulse] .oc-card::before {
+    animation: none;
+  }
+  .oc-node:hover .oc-card {
+    transform: none;
+  }
+}
+@media print {
+  .oc-top,
+  .oc-bar,
+  .oc-mini,
+  .oc-grid {
+    display: none;
+  }
+  .oc-stage {
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+}

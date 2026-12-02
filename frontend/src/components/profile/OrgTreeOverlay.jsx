@@ -1,6 +1,6 @@
-import { Alert, Group, Loader, Modal, Stack, Text, UnstyledButton } from '@mantine/core';
-import { IconChevronRight } from '@tabler/icons-react';
-import { useNavigate } from 'react-router-dom';
+import { Alert, Anchor, Group, Loader, Modal, Stack, Text, UnstyledButton } from '@mantine/core';
+import { IconChevronRight, IconSitemap } from '@tabler/icons-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { people } from '../../api/people';
 import { plural } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
@@ -89,6 +89,12 @@ export function OrgTreeOverlay({ employeeId, opened, onClose }) {
               <Text size="sm">Nobody reports to them.</Text>
             )}
           </div>
+          <Group justify="flex-end">
+            <Anchor component={Link} to={`/people/org-chart?focus=${encodeURIComponent(employeeId)}`} size="sm" onClick={onClose}>
+              <IconSitemap size={14} stroke={1.7} style={{ verticalAlign: -2, marginRight: 6 }} aria-hidden />
+              Open in org chart
+            </Anchor>
+          </Group>
         </Stack>
       ) : null}
     </Modal>
