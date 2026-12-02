@@ -7,10 +7,12 @@ import {
   intersects,
   lerpCam,
   LIMITS,
+  limitsFor,
   lodFor,
   makeCuller,
   panBy,
   screenToWorld,
+  SMALL_CHART,
   viewRect,
   worldToScreen,
   zoomAt,
@@ -70,11 +72,26 @@ describe('pan, conversions and view rect', () => {
 
   it('picks the level of detail at the thresholds', () => {
     expect(lodFor(2)).toBe('full');
-    expect(lodFor(0.6)).toBe('full');
-    expect(lodFor(0.599)).toBe('compact');
-    expect(lodFor(0.35)).toBe('compact');
-    expect(lodFor(0.349)).toBe('block');
+    expect(lodFor(0.55)).toBe('full');
+    expect(lodFor(0.549)).toBe('compact');
+    expect(lodFor(0.25)).toBe('compact');
+    expect(lodFor(0.249)).toBe('block');
     expect(lodFor(0.15)).toBe('block');
+  });
+
+  it('never blanks the names of a small chart', () => {
+    expect(lodFor(0.15, SMALL_CHART)).toBe('compact');
+    expect(lodFor(0.15, SMALL_CHART + 1)).toBe('block');
+    expect(lodFor(0.6, 10)).toBe('full');
+  });
+
+  it('stops a small chart zooming out past where names read, and fits it no further out', () => {
+    expect(limitsFor(31).min).toBe(0.25);
+    expect(limitsFor(2000)).toEqual(LIMITS);
+    // 31 people laid wide: a plain fit would go to about 0.1; the small-chart floor holds it at 0.25.
+    const wide = { x: 0, y: 0, w: 12000, h: 600 };
+    expect(fit(wide, { w: 1300, h: 700 }, 64, 1).k).toBeLessThan(0.25);
+    expect(fit(wide, { w: 1300, h: 700 }, 64, 1, limitsFor(31)).k).toBe(0.25);
   });
 });
 

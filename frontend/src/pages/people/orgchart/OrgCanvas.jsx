@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { avatarUrl } from '../../../api/people';
-import { centerOn, fit, lodFor, makeCuller, viewRect, worldToScreen } from './camera';
+import { centerOn, fit, limitsFor, lodFor, makeCuller, viewRect, worldToScreen } from './camera';
 import { connectorPaths } from './connectors';
 import { buildSvg, svgToPngBlob } from './exportSvg';
 import { navigate } from './keyboard';
@@ -40,14 +40,15 @@ function boundsOf(boxes, keys) {
  */
 function openingView(lay, tree, size, pad) {
   const legible = size.w < 600 ? 0.4 : 0.45;
-  const all = fit(lay.bounds, size, pad, 1);
+  const lim = limitsFor(lay.boxes.size);
+  const all = fit(lay.bounds, size, pad, 1, lim);
   if (all.k >= legible) return all;
   // The biggest team's root (roots come largest first) and the people reporting to it.
   const root = tree.roots.find((r) => lay.boxes.has(r) && tree.children.has(r));
   if (!root) return all;
   const tb = boundsOf(lay.boxes, [root, ...(tree.children.get(root) ?? [])]);
   const rb = lay.boxes.get(root);
-  const k = Math.min(1, Math.max(fit(tb, size, pad, 1).k, legible));
+  const k = Math.min(1, Math.max(fit(tb, size, pad, 1, lim).k, legible));
   const below = size.w < 600 ? 76 : 96;
   return { k, x: size.w / 2 - (rb.x + rb.w / 2) * k, y: below - tb.y * k };
 }
@@ -160,7 +161,10 @@ export function OrgCanvas({
 
   // ---------------------------------------------------------------- camera, level of detail and culling
   useEffect(() => camera.attach(viewportRef.current, worldRef.current, gridRef.current), [camera]);
-  useEffect(() => camera.setBounds(layout.bounds), [camera, layout]);
+  useEffect(() => {
+    camera.setBounds(layout.bounds);
+    camera.setLimits(limitsFor(layout.boxes.size));
+  }, [camera, layout]);
 
   const [lod, setLod] = useState('full');
   const culler = useMemo(() => (layout.boxes.size > CULL_ABOVE ? makeCuller(layout.boxes) : null), [layout]);
@@ -168,7 +172,7 @@ export function OrgCanvas({
   useEffect(() => {
     let kept = null;
     const update = (cam, size) => {
-      setLod(lodFor(cam.k));
+      setLod(lodFor(cam.k, layoutRef.current.boxes.size));
       if (!culler || !size.w) {
         setShown(null);
         return;
@@ -209,7 +213,7 @@ export function OrgCanvas({
       if (r.pulse) setPulse((p) => ({ id: r.id, n: (p?.n ?? 0) + 1 }));
     } else if (r.kind === 'fit') {
       const b = (r.keys && boundsOf(lay.boxes, r.keys)) || lay.bounds;
-      camera.set(fit(b, size, pad, 1), { animate: !r.instant, ms: 560 });
+      camera.set(fit(b, size, pad, 1, limitsFor(lay.boxes.size)), { animate: !r.instant, ms: 560 });
     }
   }, [camera]);
   useEffect(() => camera.onResize(runView), [camera, runView]);
@@ -296,7 +300,7 @@ export function OrgCanvas({
     }
     if (r.zoom === 'in') camera.zoomBy(1.25);
     if (r.zoom === 'out') camera.zoomBy(0.8);
-    if (r.zoom === 'fit') camera.set(fit(layout.bounds, camera.size(), 64, 1), { animate: true, ms: 520 });
+    if (r.zoom === 'fit') camera.set(fit(layout.bounds, camera.size(), 64, 1, limitsFor(layout.boxes.size)), { animate: true, ms: 520 });
     if (e.key === 'Enter' && !r.open && focusKey) press(focusKey);
   };
   // Focusing a card selects nothing; it moves the roving tab stop there.
@@ -437,7 +441,12 @@ export function OrgCanvas({
         camera={camera}
         full={full}
         onFull={toggleFull}
-        onFit={() => camera.set(fit(layout.bounds, camera.size(), camera.size().w < 600 ? 20 : 64, 1), { animate: true, ms: 560 })}
+        onFit={() =>
+          camera.set(fit(layout.bounds, camera.size(), camera.size().w < 600 ? 20 : 64, 1, limitsFor(layout.boxes.size)), {
+            animate: true,
+            ms: 560,
+          })
+        }
         onExport={exportAs}
         exporting={exporting}
       />

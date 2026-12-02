@@ -24,6 +24,8 @@ const same = (a, b) => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 
 export function createCamera() {
   let cam = { x: 0, y: 0, k: 1 };
   let size = { w: 0, h: 0 };
+  // How far the zoom goes: a small chart stops where its names can still be read (camera.limitsFor).
+  let limits = LIMITS;
   let bounds = null;
   let viewport = null;
   let world = null;
@@ -47,7 +49,11 @@ export function createCamera() {
         done?.();
       } else frame = requestAnimationFrame(write);
     }
-    if (world) world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.k})`;
+    if (world) {
+      world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.k})`;
+      // Compact cards size their names from the zoom, so a name reads the same on screen however far out.
+      world.style.setProperty('--oc-k', String(cam.k));
+    }
     if (grid) {
       // The dots scale with the zoom but stay between 12 and 48 px apart: a new, wider grid takes over as they crowd.
       let s = GRID * cam.k;
@@ -91,6 +97,9 @@ export function createCamera() {
     setBounds(b) {
       bounds = b;
     },
+    setLimits(l) {
+      limits = l;
+    },
     /** Move the camera. `animate`: ease there (ms, default 420); a jump under reduced motion. `free`: skip the clamp. */
     set(next, { animate = false, ms = 420, free = false, done } = {}) {
       const to = free ? next : clamp(next);
@@ -114,7 +123,7 @@ export function createCamera() {
     zoomBy(factor, point, opts = { animate: true, ms: 260 }) {
       const p = point ?? { x: size.w / 2, y: size.h / 2 };
       const base = tween ? tween.to : cam;
-      api.set(zoomAt(base, p, factor, LIMITS), opts);
+      api.set(zoomAt(base, p, factor, limits), opts);
     },
     attach(vp, wd, gd) {
       viewport = vp;
@@ -123,6 +132,8 @@ export function createCamera() {
       if (!vp) return () => undefined;
       const ro = new ResizeObserver(([e]) => {
         const r = e.contentRect;
+        // Full screen and window resizes keep what was in the middle of the view in the middle.
+        if (size.w && size.h && !tween) cam = { ...cam, x: cam.x + (r.width - size.w) / 2, y: cam.y + (r.height - size.h) / 2 };
         size = { w: r.width, h: r.height };
         for (const fn of sizeListeners) fn(size);
         schedule();
@@ -171,7 +182,7 @@ export function createCamera() {
         } else if (gesture.kind === 'pinch' && pointers.size >= 2) {
           const { mid, dist } = twoPoints();
           const panned = panBy(gesture.cam, mid.x - gesture.mid.x, mid.y - gesture.mid.y);
-          cam = clamp(zoomAt(panned, mid, dist / gesture.dist, LIMITS));
+          cam = clamp(zoomAt(panned, mid, dist / gesture.dist, limits));
           suppressClick = true;
           markMoving();
           schedule();
@@ -205,7 +216,7 @@ export function createCamera() {
         let dy = e.deltaY * unit;
         if (e.ctrlKey || e.metaKey) {
           const d = Math.max(-40, Math.min(40, dy));
-          cam = clamp(zoomAt(cam, local(e), Math.exp(-d * 0.0125), LIMITS));
+          cam = clamp(zoomAt(cam, local(e), Math.exp(-d * 0.0125), limits));
         } else {
           if (e.shiftKey && !dx) [dx, dy] = [dy, 0];
           cam = clamp(panBy(cam, -dx, -dy));
@@ -228,7 +239,7 @@ export function createCamera() {
       const gchange = (e) => {
         e.preventDefault();
         if (!g0) return;
-        cam = clamp(zoomAt(g0.cam, local(e), e.scale, LIMITS));
+        cam = clamp(zoomAt(g0.cam, local(e), e.scale, limits));
         markMoving();
         schedule();
       };

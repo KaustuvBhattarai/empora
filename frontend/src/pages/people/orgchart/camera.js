@@ -129,10 +129,18 @@ export function worldToScreen(cam, p) {
   return { x: p.x * cam.k + cam.x, y: p.y * cam.k + cam.y };
 }
 
-/** How much a card shows at zoom k. */
-export function lodFor(k) {
-  if (k >= 0.6) return 'full';
-  if (k >= 0.35) return 'compact';
+/** Charts this small never turn into bare shapes: every name stays on screen, however far out. */
+export const SMALL_CHART = 150;
+
+/** The lowest zoom for a chart of `count` cards: a small chart stops where names can still be read. */
+export function limitsFor(count) {
+  return count <= SMALL_CHART ? { min: 0.25, max: LIMITS.max } : LIMITS;
+}
+
+/** How much a card shows at zoom k, for a chart of `count` cards. */
+export function lodFor(k, count = Infinity) {
+  if (k >= 0.55) return 'full';
+  if (k >= 0.25 || count <= SMALL_CHART) return 'compact';
   return 'block';
 }
 
