@@ -1,195 +1,313 @@
-import { ActionIcon, Badge, Box, Button, Group, Paper, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
-import { useDebouncedValue } from '@mantine/hooks';
-import { IconChevronDown, IconChevronRight, IconSearch, IconSitemap } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { SegmentedControl, Skeleton } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { IconLock, IconSitemap } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { attendanceTools } from '../../api/attendanceTools';
 import { people } from '../../api/people';
+import { useCompanies } from '../../auth/CompaniesProvider';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
-import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
+import { todayNpt } from '../../lib/format';
+import { PHONE } from '../../lib/media';
 import { useQuery } from '../../lib/useQuery';
+import { OrgCanvas } from './orgchart/OrgCanvas';
+import { OrgList } from './orgchart/OrgList';
+import { ancestors, buildTree, expandToLevel, focusSet, visibleIds, withPathTo } from './orgchart/tree';
+import './orgchart/orgchart.css';
 
-/** Build the reporting tree; anyone whose manager is missing (or would form a loop) becomes a root. */
-function buildTree(nodes) {
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const parent = new Map();
-  for (const n of nodes) if (n.manager_id && byId.has(n.manager_id) && n.manager_id !== n.id) parent.set(n.id, n.manager_id);
-  // Break loops: walk up from each node; a node that reaches itself loses its parent link.
+const NONE = [];
+/** The most cards the first view opens: the deepest level that stays under this is the starting one. */
+const FIRST_VIEW_MAX = 80;
+
+/** Development only (?demo=1500): a made-up company of that size, so the chart can be tried without a server. */
+async function loadDemo(n) {
+  const { makeFixture, makeOpenRoles } = await import('./orgchart/fixture');
+  const nodes = makeFixture(n);
+  return { nodes, openRoles: makeOpenRoles(nodes, Math.min(6, Math.ceil(n / 10))), chartAllowed: true };
+}
+const DEMO_KINDS = ['leave', 'travel', 'wfh', 'field'];
+
+function options(nodes, idKey, nameKey) {
+  const seen = new Map();
   for (const n of nodes) {
-    const seen = new Set([n.id]);
-    let cur = parent.get(n.id);
-    while (cur) {
-      if (seen.has(cur)) {
-        parent.delete(n.id);
-        break;
-      }
-      seen.add(cur);
-      cur = parent.get(cur);
-    }
+    const label = n[nameKey];
+    if (!label) continue;
+    const value = String(n[idKey] ?? label);
+    if (!seen.has(value)) seen.set(value, label);
   }
-  const children = new Map();
-  const roots = [];
-  for (const n of nodes) {
-    const p = parent.get(n.id);
-    if (p) children.set(p, [...(children.get(p) ?? []), n]);
-    else roots.push(n);
-  }
-  const size = new Map();
-  const count = (id) => {
-    if (size.has(id)) return size.get(id);
-    const s = (children.get(id) ?? []).reduce((acc, c) => acc + 1 + count(c.id), 0);
-    size.set(id, s);
-    return s;
-  };
-  for (const n of nodes) count(n.id);
-  // Managers with the biggest teams first, so the chart reads top-down.
-  roots.sort((a, b) => (size.get(b.id) ?? 0) - (size.get(a.id) ?? 0) || a.name_en.localeCompare(b.name_en));
-  return { roots, children, parent, size };
+  return [...seen].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function NodeRow({ node, tree, depth, expanded, toggle, highlight, onOpen }) {
-  const kids = tree.children.get(node.id) ?? [];
-  const open = expanded.has(node.id);
-  const hit = highlight.has(node.id);
+/** Who reports to whom: a node view of the whole company (or a list), from each person's current manager. */
+export default function OrgChartPage() {
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const demo = import.meta.env.DEV ? Math.min(5000, Math.max(0, Number(params.get('demo')) || 0)) : 0;
+  const view = params.get('view') === 'list' ? 'list' : 'chart';
+  const focus = params.get('focus');
+  const phone = useMediaQuery(PHONE, false, { getInitialValueInEffect: false });
+  const { active } = useCompanies();
+
+  const q = useQuery(() => (demo ? loadDemo(demo) : people.orgChart()), [demo]);
+  const nodes = q.data?.nodes ?? NONE;
+  const openRoles = q.data?.openRoles?.length ? q.data.openRoles : null;
+  const allowed = q.data?.chartAllowed !== false;
+  const tree = useMemo(() => buildTree(nodes), [nodes]);
+
+  const setParam = useCallback(
+    (changes) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(changes)) {
+            if (v == null) next.delete(k);
+            else next.set(k, v);
+          }
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+
+  // ---------------------------------------------------------------- what is open
+  const firstLevel = useMemo(() => {
+    for (const level of [Infinity, 3, 2]) if (visibleIds(tree, expandToLevel(tree, level)).length <= FIRST_VIEW_MAX) return level;
+    return 1;
+  }, [tree]);
+  const focused = focus && tree.byId.has(focus) ? focus : null;
+  const [expandedState, setExpanded] = useState(null);
+  const [levelState, setLevel] = useState(null);
+  const expanded = useMemo(
+    () => expandedState ?? (focused ? focusSet(tree, focused) : expandToLevel(tree, firstLevel)),
+    [expandedState, focused, tree, firstLevel],
+  );
+  const level = levelState ?? (expandedState == null && !focused ? firstLevel : null);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+
+  const [selected, setSelected] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [request, setRequest] = useState(null);
+  const ask = useCallback((r) => setRequest((p) => ({ ...r, n: (p?.n ?? 0) + 1 })), []);
+
+  // Arriving with ?focus=: that person's chain and team are open, and the view flies to them.
+  useEffect(() => {
+    if (!focused) return;
+    setSelected(focused);
+    ask({ kind: 'fly', id: focused, pulse: true });
+  }, [focused, ask]);
+
+  const onToggle = useCallback((id) => {
+    setExpanded(() => {
+      const s = new Set(expandedRef.current);
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
+      return s;
+    });
+    setLevel(null);
+  }, []);
+  const pick = useCallback(
+    (id) => {
+      const next = withPathTo(tree, expandedRef.current, id);
+      if (next.size !== expandedRef.current.size) {
+        setExpanded(next);
+        setLevel(null);
+      }
+      setSelected(id);
+      ask({ kind: 'fly', id, pulse: true });
+    },
+    [tree, ask],
+  );
+  const showLevel = (l) => {
+    setExpanded(expandToLevel(tree, l));
+    setLevel(l);
+    if (focus) setParam({ focus: null });
+    ask({ kind: 'fit' });
+  };
+  const clearFocus = () => {
+    setExpanded(null);
+    setLevel(null);
+    setSelected(null);
+    setParam({ focus: null });
+    ask({ kind: 'fit' });
+  };
+  const showInChart = (id) => {
+    setOpen(null);
+    setExpanded(null);
+    setLevel(null);
+    setParam({ focus: id, view: null });
+    if (id === focus) {
+      setSelected(id);
+      ask({ kind: 'fly', id, pulse: true });
+    }
+  };
+
+  // ---------------------------------------------------------------- filters
+  const units = useMemo(() => options(nodes, 'org_unit_id', 'unit_name'), [nodes]);
+  const branches = useMemo(() => options(nodes, 'branch_id', 'branch_name'), [nodes]);
+  const [unit, setUnit] = useState(null);
+  const [branch, setBranch] = useState(null);
+  const matchesFor = useCallback(
+    (u, b) => {
+      if (!u && !b) return null;
+      const out = new Set();
+      for (const n of tree.byId.values()) {
+        if (u && String(n.org_unit_id ?? n.unit_name) !== u) continue;
+        if (b && String(n.branch_id ?? n.branch_name) !== b) continue;
+        out.add(n.id);
+      }
+      return out;
+    },
+    [tree],
+  );
+  const matches = useMemo(() => matchesFor(unit, branch), [matchesFor, unit, branch]);
+  const filter = (u, b) => {
+    setUnit(u);
+    setBranch(b);
+    const m = matchesFor(u, b);
+    if (m?.size) {
+      const s = new Set(expandedRef.current);
+      for (const id of m) for (const a of ancestors(tree, id)) s.add(a);
+      setExpanded(s);
+      setLevel(null);
+      ask({ kind: 'fit', keys: [...m] });
+    }
+  };
+
+  // ---------------------------------------------------------------- who is out today (loaded after the chart)
+  const [away, setAway] = useState(null);
+  useEffect(() => {
+    if (!q.data || !allowed || !nodes.length) return undefined;
+    if (demo) {
+      setAway(new Map(nodes.filter((_, i) => i % 17 === 5).map((n, i) => [n.id, { kind: DEMO_KINDS[i % 4], detail: null }])));
+      return undefined;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      attendanceTools
+        .whosOut(1)
+        .then((r) => {
+          if (!alive) return;
+          const days = r?.days ?? [];
+          const today = days.find((d) => d.date === todayNpt()) ?? null;
+          setAway(new Map((today?.people ?? []).map((p) => [String(p.employeeId), { kind: p.kind, detail: p.detail ?? null }])));
+        })
+        .catch(() => undefined);
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [q.data, allowed, nodes, demo]);
+
+  // ---------------------------------------------------------------- the page
+  const company = active?.name?.trim() || (demo ? 'Empora' : '');
+  const headline =
+    nodes.length && allowed ? (
+      <span className="oc-headline">
+        {company ? `${company} · ` : ''}
+        <span className="num">{nodes.length.toLocaleString('en')}</span> {nodes.length === 1 ? 'person' : 'people'}
+      </span>
+    ) : undefined;
+  const switcher = (
+    <SegmentedControl
+      size="xs"
+      value={view}
+      onChange={(v) => setParam({ view: v === 'list' ? 'list' : null })}
+      data={[
+        { value: 'chart', label: 'Chart' },
+        { value: 'list', label: 'List' },
+      ]}
+      aria-label="View"
+    />
+  );
+
+  let body;
+  if (q.loading && !q.data) body = <ChartSkeleton />;
+  else if (q.error) body = <ErrorState error={q.error} title="Could not load the org chart" onRetry={() => void q.reload()} />;
+  else if (!allowed)
+    body = (
+      <EmptyState
+        icon={<IconLock size={20} stroke={1.6} />}
+        title="The org chart isn't shared with you"
+        hint="Your company shows the whole chart to some people only. Your manager and your own team are still on your profile."
+      />
+    );
+  else if (!tree.roots.length)
+    body = (
+      <EmptyState
+        icon={<IconSitemap size={20} stroke={1.6} />}
+        title="No reporting lines yet"
+        hint="Set each employee's manager on their record and the chart builds itself."
+      />
+    );
+  else if (view === 'list') body = <OrgList tree={tree} onOpen={setOpen} switcher={switcher} />;
+  else
+    body = (
+      <OrgCanvas
+        tree={tree}
+        expanded={expanded}
+        openRoles={openRoles}
+        selected={selected}
+        matches={matches}
+        whosOut={away}
+        request={request}
+        title={company ? `${company} · Org chart` : 'Org chart'}
+        onToggle={onToggle}
+        onSelect={setSelected}
+        onOpen={setOpen}
+        onOpenRole={() => nav('/hiring/requisitions')}
+        controls={{
+          phone,
+          tree,
+          onPick: pick,
+          units,
+          branches,
+          unit,
+          branch,
+          onUnit: (u) => filter(u, branch),
+          onBranch: (b) => filter(unit, b),
+          matchCount: matches?.size ?? 0,
+          focusName: focused ? tree.byId.get(focused)?.name_en : null,
+          onClearFocus: clearFocus,
+          level,
+          onLevel: showLevel,
+          onView: (v) => setParam({ view: v === 'list' ? 'list' : null }),
+        }}
+      />
+    );
+
   return (
-    <Box>
-      <Group gap={6} wrap="nowrap" py={4} pl={depth * 22} style={{ borderRadius: 6, background: hit ? 'var(--hj-hydro-soft)' : undefined }}>
-        {kids.length ? (
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            onClick={() => toggle(node.id)}
-            aria-label={open ? `Collapse ${node.name_en}` : `Expand ${node.name_en}`}
-          >
-            {open ? <IconChevronDown size={16} stroke={1.6} /> : <IconChevronRight size={16} stroke={1.6} />}
-          </ActionIcon>
-        ) : (
-          <Box w={22} />
-        )}
-        <UnstyledButton onClick={() => onOpen(node.id)} style={{ flex: 1, minWidth: 0 }}>
-          <Group gap="sm" wrap="nowrap">
-            <PersonAvatar id={node.id} name={node.name_en} hasAvatar={node.has_avatar} size={32} />
-            <div style={{ minWidth: 0 }}>
-              <Text size="sm" fw={hit ? 700 : 600} style={{ overflowWrap: 'anywhere' }}>
-                {node.name_en}
-              </Text>
-              <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                {[node.designation, node.unit_name].filter(Boolean).join(', ') || '—'}
-              </Text>
-            </div>
-            {kids.length ? (
-              <Badge variant="light" color="gray" size="sm" ml="auto" style={{ flexShrink: 0 }}>
-                {tree.size.get(node.id)} {tree.size.get(node.id) === 1 ? 'report' : 'in team'}
-              </Badge>
-            ) : null}
-          </Group>
-        </UnstyledButton>
-      </Group>
-      {open && kids.length ? (
-        <Box style={{ borderLeft: '1px solid var(--hj-line)', marginLeft: depth * 22 + 10 }}>
-          {kids.map((k) => (
-            <NodeRow key={k.id} node={k} tree={tree} depth={1} expanded={expanded} toggle={toggle} highlight={highlight} onOpen={onOpen} />
-          ))}
-        </Box>
-      ) : null}
-    </Box>
+    <>
+      <PageHeader title="Org chart" subtitle={headline} />
+      {body}
+      <PersonCardModal
+        id={open}
+        onClose={() => setOpen(null)}
+        onShowInChart={allowed ? showInChart : undefined}
+        portalTarget={typeof document !== 'undefined' ? document.fullscreenElement : null}
+      />
+    </>
   );
 }
 
-/** Who reports to whom, from the current manager of each person. */
-export default function OrgChartPage() {
-  const q = useQuery(() => people.orgChart(), []);
-  const tree = useMemo(() => buildTree(q.data?.nodes ?? []), [q.data]);
-  const [expanded, setExpanded] = useState(null);
-  const [search, setSearch] = useState('');
-  const [debounced] = useDebouncedValue(search, 200);
-  const [open, setOpen] = useState(null);
-
-  // Start with the top two levels open.
-  const defaults = useMemo(() => new Set(tree.roots.filter((r) => tree.children.has(r.id)).map((r) => r.id)), [tree]);
-  const highlight = useMemo(() => {
-    const s = debounced.trim().toLowerCase();
-    if (!s) return new Set();
-    return new Set(
-      (q.data?.nodes ?? [])
-        .filter((n) => n.name_en.toLowerCase().includes(s) || (n.designation ?? '').toLowerCase().includes(s))
-        .map((n) => n.id),
-    );
-  }, [debounced, q.data]);
-  // A search opens the path down to every match.
-  const shown = useMemo(() => {
-    const base = new Set(expanded ?? defaults);
-    for (const id of highlight) {
-      let p = tree.parent.get(id);
-      while (p) {
-        base.add(p);
-        p = tree.parent.get(p);
-      }
-    }
-    return base;
-  }, [expanded, defaults, highlight, tree]);
-  const toggle = (id) =>
-    setExpanded(() => {
-      const n = new Set(shown);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  const all = () => setExpanded(new Set([...tree.children.keys()]));
-
+/** The chart's shape while it loads: a stage with a manager and three reports, softly pulsing. */
+function ChartSkeleton() {
   return (
-    <Stack gap="lg">
-      <PageHeader
-        title="Org chart"
-        subtitle="Reporting lines across the company. Select anyone to see their card."
-        actions={
-          <Group gap="xs">
-            <Button variant="default" size="xs" onClick={all}>
-              Expand all
-            </Button>
-            <Button variant="default" size="xs" onClick={() => setExpanded(new Set())}>
-              Collapse all
-            </Button>
-          </Group>
-        }
-      />
-      <TextInput
-        placeholder="Find someone by name or role"
-        leftSection={<IconSearch size={16} stroke={1.6} />}
-        value={search}
-        onChange={(e) => setSearch(e.currentTarget.value)}
-        maw={420}
-        aria-label="Find someone"
-      />
-      {q.loading && !q.data ? (
-        <Stack gap="xs">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} h={40} />
-          ))}
-        </Stack>
-      ) : q.error ? (
-        <ErrorState error={q.error} title="Could not load the org chart" onRetry={() => void q.reload()} />
-      ) : !tree.roots.length ? (
-        <EmptyState
-          icon={<IconSitemap size={20} stroke={1.6} />}
-          title="No reporting lines yet"
-          hint="Set each employee's manager on their record and the chart builds itself."
-        />
-      ) : (
-        <Paper withBorder p="sm">
-          {debounced.trim() && !highlight.size ? (
-            <Text size="sm" c="dimmed" p="xs">
-              Nobody matches “{debounced.trim()}”.
-            </Text>
-          ) : null}
-          {tree.roots.map((r) => (
-            <NodeRow key={r.id} node={r} tree={tree} depth={0} expanded={shown} toggle={toggle} highlight={highlight} onOpen={setOpen} />
-          ))}
-        </Paper>
-      )}
-      <PersonCardModal id={open} onClose={() => setOpen(null)} />
-    </Stack>
+    <div className="oc-stage oc-skeleton" aria-busy="true" aria-live="polite">
+      <span className="hj-visually-hidden">Loading the org chart…</span>
+      <div className="oc-skel-row">
+        <Skeleton className="oc-skel-card" data-root radius={16} />
+      </div>
+      <div className="oc-skel-row">
+        <Skeleton className="oc-skel-card" radius={16} />
+        <Skeleton className="oc-skel-card" radius={16} />
+        <Skeleton className="oc-skel-card" radius={16} />
+      </div>
+    </div>
   );
 }

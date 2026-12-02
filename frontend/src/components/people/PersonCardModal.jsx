@@ -1,5 +1,5 @@
 import { Anchor, Badge, Button, Group, Loader, Modal, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core';
-import { IconMail, IconPhone, IconUser } from '@tabler/icons-react';
+import { IconMail, IconPhone, IconSitemap, IconUser } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { people } from '../../api/people';
@@ -9,15 +9,26 @@ import { useQuery } from '../../lib/useQuery';
 import { Field } from '../Kpi';
 import { PersonAvatar } from './PersonAvatar';
 
-/** A colleague's work card: who they are, how to reach them, who they report to and who reports to them. */
-export function PersonCardModal({ id, onClose }) {
+/**
+ * A colleague's work card: who they are, how to reach them, who they report to and who reports to them.
+ * `onShowInChart(id)`: when given, a "Show in chart" button takes the person shown to the org chart.
+ * `portalTarget`: where the dialog is drawn when not in the document body (a full-screen element).
+ */
+export function PersonCardModal({ id, onClose, onShowInChart, portalTarget }) {
   const [current, setCurrent] = useState(id);
   useEffect(() => setCurrent(id), [id]);
   const { hasRole } = useAuth();
   const q = useQuery(() => people.card(current), [current], { enabled: !!current });
   const p = q.data?.person;
   return (
-    <Modal opened={!!current} onClose={onClose} title="Profile" size="lg" centered>
+    <Modal
+      opened={!!current}
+      onClose={onClose}
+      title="Profile"
+      size="lg"
+      centered
+      portalProps={portalTarget ? { target: portalTarget } : undefined}
+    >
       {q.loading && !p ? (
         <Group justify="center" p="xl">
           <Loader size="sm" />
@@ -126,17 +137,24 @@ export function PersonCardModal({ id, onClose }) {
               </Stack>
             </div>
           ) : null}
-          {hasRole('hr') ? (
-            <Group justify="flex-end">
-              <Button
-                component={Link}
-                to={`/employees/${p.id}`}
-                variant="default"
-                leftSection={<IconUser size={16} stroke={1.6} />}
-                onClick={onClose}
-              >
-                Open employee record
-              </Button>
+          {hasRole('hr') || onShowInChart ? (
+            <Group justify="flex-end" gap="xs">
+              {onShowInChart ? (
+                <Button variant="default" leftSection={<IconSitemap size={16} stroke={1.6} />} onClick={() => onShowInChart(p.id)}>
+                  Show in chart
+                </Button>
+              ) : null}
+              {hasRole('hr') ? (
+                <Button
+                  component={Link}
+                  to={`/employees/${p.id}`}
+                  variant="default"
+                  leftSection={<IconUser size={16} stroke={1.6} />}
+                  onClick={onClose}
+                >
+                  Open employee record
+                </Button>
+              ) : null}
             </Group>
           ) : null}
         </Stack>
