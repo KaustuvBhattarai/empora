@@ -219,6 +219,15 @@ class DirectoryPolicyIn(serializers.Serializer):
     hiddenEmployeeIds = serializers.ListField(child=serializers.RegexField(_UUID_RE), max_length=500, default=list)
 
 
+ORG_CHART_AUDIENCES = ('everyone', 'managers_hr', 'hr')
+
+
+class OrgChartPolicyIn(serializers.Serializer):
+    """Who may open the whole org chart (People > Org chart). Everyone else sees only their own reporting line: their
+    manager, themself and the people who report to them. The directory's rules (people.directory) apply on top."""
+    audience = serializers.ChoiceField(ORG_CHART_AUDIENCES, default='everyone')
+
+
 class SecurityPolicyIn(serializers.Serializer):
     # Roles that must use two-step sign-in; they are sent to set it up at their next sign-in.
     require2faRoles = serializers.ListField(child=serializers.ChoiceField(('admin', 'hr', 'manager', 'employee')),
@@ -236,6 +245,7 @@ SETTING_SCHEMAS: dict[str, type[serializers.Serializer]] = {
     'notifications.policy': NotificationsPolicyIn,
     'company.profile': CompanyProfileIn,
     'people.directory': DirectoryPolicyIn,
+    'people.orgChart': OrgChartPolicyIn,
     'security.policy': SecurityPolicyIn,
     'workforce.working_time': WorkingTimePolicyIn,
 }
@@ -249,6 +259,7 @@ SETTING_DESCRIPTIONS = {
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time, late check-in reminder.',
     'people.directory': 'Team directory: which fields show, whose colleagues a person sees (branch, department or everyone), the job levels and people who see everyone, and people left out of it.',
+    'people.orgChart': 'Org chart: who may open the whole chart (everyone, managers and HR, or HR and administrators only). Everyone else sees their own reporting line.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
     'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',

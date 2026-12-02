@@ -371,7 +371,7 @@ def test_the_directory_pages_with_the_true_number_of_people(world):
 
 def test_org_chart_links_active_managers_and_card_lists_reports(world):
     w = world
-    nodes = ppl.org_chart(w.sita)
+    nodes = ppl.org_chart(w.sita)['nodes']
     assert next(n for n in nodes if n['id'] == w.sita_id)['manager_id'] == w.ram_id
     c = ppl.card(w.sita, w.ram_id)
     assert w.sita_id in [r['id'] for r in c['reports']]

@@ -106,7 +106,7 @@ class OrgChartView(ApiView):
         # ?rootId= gives one level around that person (the record's org-tree overlay, CH-5).
         if request.query_params.get('rootId'):
             return Response(svc.org_chart_around(request.user, request.query_params['rootId']))
-        return Response({'nodes': svc.org_chart(request.user)})
+        return Response(svc.org_chart(request.user))
 
 
 class StructureView(ApiView):

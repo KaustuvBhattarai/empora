@@ -119,6 +119,7 @@ def _wants_token(request, b: dict) -> bool:
 
 
 def user_json(u: auth.AuthUser) -> dict:
+    from empora.people.directory_policy import org_chart_allowed
     from empora.people.proxies import files_for_anyone
     return {'id': u.id, 'companyId': u.company_id, 'employeeId': u.employee_id, 'email': u.email, 'name': u.name,
             'roles': list(u.roles), 'mustChangePassword': u.must_change_password, 'twoFactorEnabled': u.two_factor_enabled,
@@ -126,7 +127,9 @@ def user_json(u: auth.AuthUser) -> dict:
             'mustCompleteOnboarding': u.must_complete_onboarding,
             'mustSeeTour': u.must_see_tour,
             # A named proxy today (Access authority, CH-15): the app offers My team to file requests.
-            'actsFor': files_for_anyone(u.company_id, u.employee_id)}
+            'actsFor': files_for_anyone(u.company_id, u.employee_id),
+            # Whether the org chart setting (people.orgChart) lets this person open the whole chart: the menu shows it.
+            'orgChart': org_chart_allowed(u)}
 
 
 def _with_cookie(res, token: str):

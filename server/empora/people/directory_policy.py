@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from empora.company_settings.schemas import DIRECTORY_FIELDS, DirectoryPolicyIn
+from empora.company_settings.schemas import DIRECTORY_FIELDS, DirectoryPolicyIn, OrgChartPolicyIn
 from empora.core.auth import AuthUser, company_id_of, has_role
 from empora.core.settings_store import get_setting
 from empora.core.validation import plain, validate
@@ -82,10 +82,17 @@ def restrict(qs, v: Viewer):
     return qs
 
 
+def in_full(row: dict, v: Viewer) -> bool:
+    """Whether the viewer sees this row with every field: HR and people who see everyone, their own row and the rows
+    of the people who report to them."""
+    return bool(v.unrestricted or str(row.get('id')) == v.employee_id
+                or (v.employee_id and str(row.get('manager_id')) == v.employee_id))
+
+
 def blank_fields(row: dict, v: Viewer) -> dict:
     """The row with the fields the directory does not show left empty. A person's own row, and one of someone who
     reports to the viewer, is shown in full."""
-    if v.unrestricted or str(row.get('id')) == v.employee_id or (v.employee_id and str(row.get('manager_id')) == v.employee_id):
+    if in_full(row, v):
         return row
     shown = set(v.policy['fields'])
     for name in DIRECTORY_FIELDS:
@@ -93,3 +100,23 @@ def blank_fields(row: dict, v: Viewer) -> dict:
             continue
         row.update(FIELD_COLUMNS.get(name, {}))
     return row
+
+
+ORG_CHART = 'people.orgChart'
+
+
+def org_chart_audience(company_id: str) -> str:
+    """Who may open the whole org chart: 'everyone', 'managers_hr' or 'hr' (the people.orgChart setting)."""
+    return plain(validate(OrgChartPolicyIn, get_setting(company_id, ORG_CHART) or {}))['audience']
+
+
+def org_chart_allowed(user: AuthUser, company_id: str | None = None) -> bool:
+    """Whether this person may open the whole org chart. HR and administrators always may; with 'managers_hr' so may
+    managers and heads (who hold the manager role)."""
+    if has_role(user, 'hr'):
+        return True
+    company_id = company_id or user.company_id
+    if not company_id:
+        return False
+    audience = org_chart_audience(company_id)
+    return audience == 'everyone' or (audience == 'managers_hr' and has_role(user, 'manager'))

@@ -127,12 +127,13 @@ def _portal(cid: str) -> list[dict]:
 
 
 def _directory(cid: str) -> list[dict]:
-    from empora.people.directory_policy import directory_settings
+    from empora.people.directory_policy import directory_settings, org_chart_audience
     d = directory_settings(cid)
+    chart = {'everyone': 'Everyone', 'managers_hr': 'Managers and HR', 'hr': 'HR and administrators'}[org_chart_audience(cid)]
     return [_row('Directory shown to employees', yes(d['enabled'])), _row('Fields', ', '.join(words(k) for k in d['fields'])),
             _row('Visibility', {'company': 'Everyone', 'branch': 'Branch colleagues', 'department': 'Department colleagues'}[d['visibility']]),
             _row('People left out', len(d['hiddenEmployeeIds'])), _row('People who see everyone', len(d['seeAllEmployeeIds'])),
-            _row('Job levels that see everyone', len(d['seeAllLevelIds']))]
+            _row('Job levels that see everyone', len(d['seeAllLevelIds'])), _row('Who sees the whole org chart', chart)]
 
 
 def _controls(cid: str) -> list[dict]:

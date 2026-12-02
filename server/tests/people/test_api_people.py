@@ -416,7 +416,7 @@ def test_org_chart_and_card(world):
     assert a['foreign_hr'].get(f'/people/{w.ram_id}/card').status_code == 404
     r = a['sita'].get('/people/not-a-uuid/card')
     assert r.status_code == 400 and r.json()['error'] == 'validation'
-    assert a['foreign_hr'].get('/people/org-chart').json() == {'nodes': []}
+    assert a['foreign_hr'].get('/people/org-chart').json() == {'nodes': [], 'chartAllowed': True, 'openRoles': []}
 
 
 def test_avatar_self_service_and_hr(world):

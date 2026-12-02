@@ -9,8 +9,8 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import (BooleanField, Case, Count, ExpressionWrapper, F, FilteredRelation, Func, JSONField, OuterRef, Q,
-                              Subquery, TextField, Value, When)
+from django.db.models import (BooleanField, Count, Exists, ExpressionWrapper, F, FilteredRelation, Func, JSONField, OuterRef,
+                              Q, Subquery, TextField, Value)
 from django.db.models.functions import Coalesce, JSONObject, Now
 
 from empora.core import safeguards
@@ -25,12 +25,13 @@ from empora.core.settings_store import get_setting, put_setting
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment,
-                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkerCategory)
+                              EmployeeFieldHistory, EmployeeTempAssignment, HeadAssignment, OrgUnit, ProfileChangeRequest,
+                              WorkerCategory)
 
 from . import career as career_mod
 from .change_requests import (HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload, req_row,
                               req_values)
-from .directory_policy import blank_fields, restrict, viewer_for
+from .directory_policy import blank_fields, in_full, org_chart_allowed, restrict, viewer_for
 from .filters import DirectoryFilter
 from .profile import (FAMILY_SECRET_COLS, HR_ONLY_PROFILE_SECTIONS, SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section,
                       diff_section, field_label, hr_only_removed, parse_section, read_profile)
@@ -183,20 +184,120 @@ def org_chart_around(user: AuthUser, root_id: str) -> dict:
             'reports': nodes(base.filter(status=ACTIVE, a__manager_id=root_id))}
 
 
-def org_chart(user: AuthUser) -> list[dict]:
-    qs = (with_current_assignment(Employee.objects.for_company(company_id_of(user)).filter(status=ACTIVE))
-          .annotate(has_avatar=_flag(Q(avatar_file__isnull=False)), unit_name=F('a__org_unit__name_en'),
-                    # A manager who has left is no manager: the person becomes a root of the chart.
-                    manager_id=Case(When(a__manager__status=ACTIVE, then=F('a__manager_id')), default=None))
-          .order_by('name_en').values('id', 'name_en', 'designation', 'has_avatar', 'unit_name', 'manager_id'))
-    return [_sid(r, 'id', 'manager_id') for r in qs]
+# What a node of the org chart carries: the directory's card columns it needs, where the person sits, and whether they
+# head a unit or a branch. Field names match directory_policy.FIELD_COLUMNS, so the directory's field rules apply.
+_CHART_COLS = ('id', 'name_en', 'designation', 'functional_title', 'has_avatar', 'org_unit_id', 'unit_name', 'branch_id',
+               'branch_name', 'manager_id', 'temp_assignment', 'head_of', 'head_acting')
+
+
+def _head_of(company_id: str, today):
+    """The unit, else the branch, the person heads today (head_employee already follows the appointment in force,
+    acting before regular), and whether that appointment is an acting one."""
+    unit = (OrgUnit.objects.for_company(company_id).filter(head_employee=OuterRef('pk')).order_by('name_en').values('name_en')[:1])
+    branch = (Branch.objects.for_company(company_id).filter(head_employee=OuterRef('pk')).order_by('name_en').values('name_en')[:1])
+    acting = HeadAssignment.objects.for_company(company_id).filter(
+        employee=OuterRef('pk'), kind=HeadAssignment.Kind.ACTING, status=HeadAssignment.Status.APPROVED, valid__contains=today)
+    return {'head_of': Coalesce(Subquery(unit), Subquery(branch)), 'head_acting': Exists(acting)}
+
+
+def _nearest_visible(start: str | None, manager_of: dict, visible: set) -> str | None:
+    """The first person up the reporting line from `start` (inclusive) whom the viewer may see; None at the top, at a
+    manager who has left, or in a loop."""
+    seen = set()
+    cur = start
+    while cur and cur not in visible:
+        if cur in seen:
+            return None
+        seen.add(cur)
+        cur = manager_of.get(cur)
+    return cur
+
+
+def org_chart(user: AuthUser) -> dict:
+    """
+    The reporting tree of the active people the viewer may see, under the directory's rules (people.directory): the
+    people the directory shows them, plus themself, their manager and their own reports (the cards that always open
+    for them, so no node leads to a closed card). Fields the directory hides are left empty.
+
+    - `manager_id`: the person's manager when the viewer may see them, else None (a manager who has left is none).
+    - `parent_id`: the nearest visible person up the reporting line, so the chart stays joined past people the viewer
+      may not see. A hidden person's id never leaves the server.
+    - `chartAllowed`: False when the org chart setting (people.orgChart) keeps the whole chart from this viewer; they
+      get only their own reporting line.
+    - `openRoles` (HR only): approved hiring requisitions with places to fill, each anchored under the head of its
+      unit (or of the nearest unit above with a head), else unanchored.
+    """
+    company_id = company_id_of(user)
+    viewer = viewer_for(user, company_id)
+    allowed = org_chart_allowed(user, company_id)
+    qs = directory_rows(company_id).filter(status=ACTIVE)
+    rows = [_sid(r, *_DIR_IDS) for r in qs.annotate(**_head_of(company_id, npt_today())).order_by('name_en', 'id')]
+    manager_of = {r['id']: r['manager_id'] for r in rows if r['manager_id'] and r['manager_id'] != r['id']}
+    me = user.employee_id
+    own_line = {me, manager_of.get(me)} | {i for i, m in manager_of.items() if m == me} if me else set()
+    if allowed and viewer.enabled:
+        visible = ({r['id'] for r in rows} if viewer.unrestricted
+                   else {str(i) for i in restrict(qs, viewer).values_list('id', flat=True)}) | own_line
+    else:
+        visible = own_line
+    visible.discard(None)
+    nodes = []
+    for r in rows:
+        if r['id'] not in visible:
+            continue
+        m = manager_of.get(r['id'])
+        full = in_full(r, viewer)
+        n = {k: r[k] for k in _CHART_COLS}
+        n['manager_id'] = m if m in visible else None
+        n['parent_id'] = _nearest_visible(m, manager_of, visible)
+        n['is_head'] = bool(r['head_of'])
+        if not full and not {'department', 'branch'} <= set(viewer.policy['fields']):
+            n['head_of'] = None
+        nodes.append(blank_fields(n, viewer))
+    out = {'nodes': nodes, 'chartAllowed': allowed}
+    if has_role(user, 'hr'):
+        out['openRoles'] = _open_roles(company_id, visible)
+    return out
+
+
+def _open_roles(company_id: str, visible: set) -> list[dict]:
+    """Approved requisitions with places still to fill (HR's view of the chart), anchored under a visible head."""
+    from empora.db.models import HiringRequisition
+    reqs = list(HiringRequisition.objects.for_company(company_id)
+                .filter(status=HiringRequisition.Status.APPROVED, headcount__gt=F('filled'))
+                .annotate(unit_name=F('org_unit__name_en'))
+                .order_by('created_at', 'id')
+                .values('id', 'title', 'designation', 'headcount', 'filled', 'org_unit_id', 'unit_name'))
+    if not reqs:
+        return []
+    units = {str(u['id']): u for u in OrgUnit.objects.for_company(company_id).values('id', 'parent_id', 'head_employee_id')}
+
+    def anchor(unit_id):
+        seen = set()
+        while unit_id and unit_id not in seen:
+            seen.add(unit_id)
+            u = units.get(unit_id)
+            if not u:
+                return None
+            head = str(u['head_employee_id']) if u['head_employee_id'] else None
+            if head in visible:
+                return head
+            unit_id = str(u['parent_id']) if u['parent_id'] else None
+        return None
+    out = []
+    for r in reqs:
+        unit_id = str(r['org_unit_id']) if r['org_unit_id'] else None
+        out.append({'id': str(r['id']), 'title': r['title'], 'designation': r['designation'], 'open': r['headcount'] - r['filled'],
+                    'org_unit_id': unit_id, 'unit_name': r['unit_name'], 'anchor_id': anchor(unit_id)})
+    return out
 
 
 def build_tree(nodes: list[dict]) -> dict:
-    """The reporting tree of OrgChartPage.tsx: anyone whose manager is missing (or would form a loop) becomes a root."""
+    """The reporting tree of the org chart page (orgchart/tree.js): each node hangs under its parent_id (the nearest
+    visible manager), else its manager_id; anyone whose parent is missing (or would form a loop) becomes a root."""
     by_id = {n['id']: n for n in nodes}
-    parent = {n['id']: n['manager_id'] for n in nodes
-              if n.get('manager_id') and n['manager_id'] in by_id and n['manager_id'] != n['id']}
+    up = {n['id']: n.get('parent_id') or n.get('manager_id') for n in nodes}
+    parent = {i: p for i, p in up.items() if p and p in by_id and p != i}
     for n in nodes:
         seen = {n['id']}
         cur = parent.get(n['id'])
