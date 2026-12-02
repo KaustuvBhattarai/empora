@@ -178,6 +178,8 @@ class HiringJob(models.Model):
     status = models.TextField(choices=Status, db_default='draft')
     published_at = models.DateTimeField(blank=True, null=True)
     closed_at = models.DateTimeField(blank=True, null=True)
+    #: The company website's own id for a job it posts itself (careers webhook); such jobs are not on Empora's page.
+    external_ref = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='hiring_jobs_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())

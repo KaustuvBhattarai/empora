@@ -33,7 +33,7 @@ JOB_KEYS = {
     'id', 'company_id', 'requisition_id', 'title', 'description', 'requirements', 'category', 'location', 'work_mode',
     'employment_type', 'experience_min', 'experience_max', 'salary_min', 'salary_max', 'show_salary', 'openings', 'deadline',
     'org_unit_id', 'branch_id', 'hiring_manager_id', 'stages', 'questions', 'status', 'published_at', 'closed_at', 'created_by',
-    'created_at', 'updated_at', 'department', 'hiring_manager_name'}
+    'created_at', 'updated_at', 'department', 'hiring_manager_name', 'external_ref'}
 JOB_LIST_KEYS = JOB_KEYS | {'applications', 'active', 'new_this_week', 'hired'}
 BOARD_KEYS = {
     'id', 'stage', 'status', 'source', 'score', 'knocked_out', 'rating', 'tags', 'experience_years', 'current_employer',
