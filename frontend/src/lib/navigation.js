@@ -12,6 +12,7 @@
  *   employee  the account is linked to an employee record (the self-service pages)
  *   features  at least one of these modules is switched on (Settings → Features)
  *   group     what GET /me/companies allows: 'hub' | 'view' | 'admin' | 'companies' | 'transfer'
+ *   orgChart  the org chart setting (Settings → Directory → Org chart) lets this person open the whole chart
  * A page opens when the route guard of its address (ROUTE_GUARDS) and its own rule both pass.
  *
  * Adding a page: add its route in App.jsx (or its element in pages/hubs.jsx) and one entry below.
@@ -512,6 +513,8 @@ export const SECTIONS = [
             label: 'Org chart',
             description: 'Who reports to whom.',
             keywords: ['organisation chart', 'reporting line', 'hierarchy'],
+            // HR may keep the chart to managers and HR, or to HR alone (people.orgChart).
+            rule: { orgChart: true },
           },
         ],
       },
@@ -1518,6 +1521,9 @@ export function accessContext(user, featureOn, group) {
     employee: !!user?.employeeId,
     // A named proxy today (CH-15): files requests for someone through My team.
     actsFor: !!user?.actsFor,
+    // Whether the org chart setting lets this person open the whole chart (GET /auth/me's user.orgChart). An account
+    // loaded before the flag existed counts as allowed: the server still decides what the chart shows.
+    orgChart: user?.orgChart !== false,
     featureOn: featureOn ?? (() => true),
     group: group ?? {},
   };
@@ -1543,6 +1549,7 @@ export function allows(rule, ctx) {
   if (rule.group && !groupAllows(ctx.group, rule.group)) return false;
   // My team: a manager or head, or a named proxy, with an employee record.
   if (rule.team && !(ctx.employee && (hasAnyRole(ctx.roles, ['manager']) || ctx.actsFor))) return false;
+  if (rule.orgChart && !ctx.orgChart) return false;
   // Either of several rules (Signing: an employee who signs, or HR who sends).
   if (rule.anyOf && rule.anyOf.length && !rule.anyOf.some((r) => allows(r, ctx))) return false;
   return true;

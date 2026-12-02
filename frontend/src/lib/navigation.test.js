@@ -313,6 +313,14 @@ describe('canOpen', () => {
     expect(canOpen('/payroll/runs/abc', ROLE.payroll)).toBe(true);
     expect(canOpen('/tasks/board-1', ctxFor(['employee'], { employee: true, featureOn: (k) => k !== 'tasks' }))).toBe(false);
   });
+  it('shows the org chart only to the people the org chart setting lets in', () => {
+    expect(canOpen('/people/org-chart', ROLE.employee)).toBe(true);
+    const kept = accessContext({ id: 'u', roles: ['employee'], employeeId: 'e1', orgChart: false }, allOn, {});
+    expect(canOpen('/people/org-chart', kept)).toBe(false);
+    expect(canOpen('/people', kept)).toBe(true);
+    expect(menu(kept).directory).toEqual(['/people']);
+    expect(canOpen('/people/org-chart', accessContext({ id: 'u', roles: ['hr'], orgChart: true }, allOn, {}))).toBe(true);
+  });
 });
 
 describe('landingPath', () => {

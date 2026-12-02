@@ -32,6 +32,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ConfigSummary } from './ConfigSummary';
 import { DirectorySettings } from './DirectorySettings';
+import { OrgChartSettings } from './OrgChartSettings';
 import { SstSplitSettings } from './SstSplitSettings';
 import { TaxOnPaymentSettings } from './TaxOnPaymentSettings';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -944,7 +945,12 @@ export default function SettingsPage() {
           <ConfigSummary />
         </Tabs.Panel>
         <Tabs.Panel value="directory" pt="lg">
-          {q.data ? <DirectorySettings value={val('people.directory')} onSaved={reload} /> : null}
+          {q.data ? (
+            <Stack gap={40}>
+              <DirectorySettings value={val('people.directory')} onSaved={reload} />
+              <OrgChartSettings value={val('people.orgChart')} onSaved={reload} />
+            </Stack>
+          ) : null}
         </Tabs.Panel>
         <Tabs.Panel value="security" pt="lg">
           {q.data ? <SecurityPolicySettings value={val('security.policy')} onSaved={reload} /> : null}
