@@ -36,8 +36,11 @@ case "$svc" in
   *) unset MIGRATE_DATABASE_URL GATEWAY_DATABASE_URL ;;
 esac
 
+# The web container waits as the owner when it migrates as the owner: on a new install the runtime role is created
+# only after the migrations (provision_db_roles below), so waiting as that role would never succeed.
 wait_db() {
-  python /app/scripts/django_ops.py wait-db 120 || { echo "database not reachable"; exit 1; }
+  DATABASE_URL="${MIGRATE_DATABASE_URL:-${DATABASE_URL:-}}" python /app/scripts/django_ops.py wait-db 120 \
+    || { echo "database not reachable"; exit 1; }
 }
 
 case "$svc" in

@@ -63,6 +63,32 @@ def test_the_docker_entrypoint_serves_as_the_runtime_role_once_its_password_is_s
         < web.index('waitress')
 
 
+def test_a_new_install_waits_for_the_database_as_the_owner_before_the_runtime_role_exists(tmp_path):
+    """The runtime role is created after the migrations, so the web container's first wait must use the owner's URL,
+    or a fresh install never starts. Other services wait as their own role (web has created it by then)."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    fake = bin_dir / 'python'
+    fake.write_text('#!/bin/sh\necho "python DATABASE_URL=$DATABASE_URL $*"\n')
+    fake.chmod(0o755)
+    env = {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'EMPORA_SERVER_DIR': str(tmp_path), 'PASSWORD_PEPPER': 'p',
+           'DATABASE_URL': OWNER, 'EMPORA_RUNTIME_DATABASE_URL': APP, 'EMPORA_GATEWAY_DATABASE_URL': GW,
+           'EMPORA_APP_DB_PASSWORD': 'a', 'EMPORA_GATEWAY_DB_PASSWORD': 'g', 'COMPANY_CODE': 'none'}
+
+    def calls(svc):
+        r = subprocess.run(['sh', str(REPO / 'infra' / 'docker' / 'entrypoint.sh'), svc], capture_output=True,
+                           text=True, env=env, timeout=30)
+        return [line for line in r.stdout.splitlines() if line.startswith('python ')]
+
+    web = calls('web')
+    assert 'wait-db' in web[0] and f'DATABASE_URL={OWNER} ' in web[0]
+    assert any('waitress' in c and f'DATABASE_URL={APP} ' in c for c in web)     # and still serves as the runtime role
+    worker = calls('worker')
+    assert 'wait-db' in worker[0] and f'DATABASE_URL={APP} ' in worker[0]
+    gateway = calls('gateway')
+    assert 'wait-db' in gateway[0] and f'DATABASE_URL={GW} ' in gateway[0]
+
+
 def test_the_provisioning_sql_grants_the_runtime_role_dml_only_and_the_gateway_its_tables():
     assert 'NOSUPERUSER NOCREATEDB NOCREATEROLE' in SQL and 'owns objects' in SQL
     assert re.search(r"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', app", SQL)
