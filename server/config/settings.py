@@ -272,7 +272,8 @@ DATABASE_SEPARATE_ROLES = {'owner': bool(os.environ.get('MIGRATE_DATABASE_URL', 
                            'gateway': bool(os.environ.get('GATEWAY_DATABASE_URL', '').strip())}
 if DATABASE_ROLE != 'owner':
     os.environ.pop('MIGRATE_DATABASE_URL', None)
-if DATABASE_ROLE != 'gateway':
+# The owner keeps the gateway's URL: provision_db_roles reads the gateway role's name and password from it.
+if DATABASE_ROLE not in ('gateway', 'owner'):
     os.environ.pop('GATEWAY_DATABASE_URL', None)
 DATABASES = {'default': database_from_url(_ROLE_URL or env('DATABASE_URL', 'postgres://localhost:5433/empora'))}
 # The test runner drops and recreates this database; give each parallel pytest process its own name.

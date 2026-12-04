@@ -40,6 +40,23 @@ def test_migrate_uses_the_owner_the_gateway_its_role_and_everything_else_the_run
     assert _user_for('run_gateway', DATABASE_URL=APP) == ['app', 'gateway', 'False']
 
 
+def test_only_the_owner_and_the_gateway_keep_the_gateway_url():
+    """provision_db_roles (the owner) creates the gateway role from GATEWAY_DATABASE_URL, so it must still see it; a
+    runtime process never does."""
+    env = {'DATABASE_URL': APP, 'MIGRATE_DATABASE_URL': OWNER, 'GATEWAY_DATABASE_URL': GW}
+    code = ("import sys; sys.argv = ['manage.py', %r]; import django; django.setup(); import os;"
+            " print('GATEWAY_DATABASE_URL' in os.environ)")
+    base = {'PATH': os.environ['PATH'], 'DJANGO_SETTINGS_MODULE': 'config.settings', 'PASSWORD_PEPPER': 'p'}
+    seen = {}
+    for command in ('provision_db_roles', 'migrate', 'run_gateway', 'run_worker', 'runserver'):
+        out = subprocess.run([sys.executable, '-c', code % command], cwd=SERVER, env={**base, **env},
+                             capture_output=True, text=True, timeout=120)
+        assert out.returncode == 0, out.stderr
+        seen[command] = out.stdout.split()[-1]
+    assert seen == {'provision_db_roles': 'True', 'migrate': 'True', 'run_gateway': 'True', 'run_worker': 'False',
+                    'runserver': 'False'}
+
+
 def _entrypoint_env(tmp_path, **env) -> dict:
     base = {'PATH': os.environ['PATH'], 'EMPORA_SERVER_DIR': str(tmp_path), 'PASSWORD_PEPPER': 'p'}
     r = subprocess.run(['sh', str(REPO / 'infra' / 'docker' / 'entrypoint.sh'), 'env'], capture_output=True, text=True,
