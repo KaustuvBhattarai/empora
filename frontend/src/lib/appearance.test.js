@@ -15,12 +15,20 @@ describe('appearance settings', () => {
       soften: 40,
       blur: 12,
       dateDisplay: 'bs',
+      showPlanned: false,
     });
   });
 
   it('keeps only a known date display', () => {
     expect(normalizePrefs({ dateDisplay: 'both' }).dateDisplay).toBe('both');
     expect(normalizePrefs({ dateDisplay: 'hijri' }).dateDisplay).toBe('bs');
+  });
+
+  it('reads show-planned as a strict boolean, off by default', () => {
+    expect(normalizePrefs(null).showPlanned).toBe(false);
+    expect(normalizePrefs({ showPlanned: true }).showPlanned).toBe(true);
+    expect(normalizePrefs({ showPlanned: 'yes' }).showPlanned).toBe(false);
+    expect(normalizePrefs({ showPlanned: 1 }).showPlanned).toBe(false);
   });
 
   it('clamps the sliders', () => {

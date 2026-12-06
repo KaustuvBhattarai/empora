@@ -1,4 +1,4 @@
-import { Alert, Button, FileButton, Group, Paper, SegmentedControl, Slider, Stack, Text } from '@mantine/core';
+import { Alert, Button, FileButton, Group, Paper, SegmentedControl, Slider, Stack, Switch, Text } from '@mantine/core';
 import { IconAlertCircle, IconCheck, IconPhoto, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useAppearance, useLook } from '../../components/AppearanceProvider';
@@ -113,6 +113,18 @@ export default function AppearancePage() {
             { value: 'ad', label: 'English (AD)' },
             { value: 'both', label: 'Both' },
           ]}
+        />
+      </Paper>
+
+      <Paper withBorder p="lg">
+        <SectionTitle hint="Some HR menu items are for features Empora has not built yet. They are marked “planned”. Show them to preview what is coming.">
+          Menu
+        </SectionTitle>
+        <Switch
+          checked={prefs.showPlanned}
+          onChange={(e) => update({ showPlanned: e.currentTarget.checked })}
+          label="Show planned features"
+          description="Off keeps the HR menu to the features that work today."
         />
       </Paper>
 

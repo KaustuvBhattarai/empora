@@ -571,12 +571,29 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   color: var(--hj-text-2);
 }
 
-/* Operation and Options of an HR module, opened beside the sidebar (components/nav/MenuPanel): Rigo's groups side by
-   side in columns, a filter on top. */
-.hj-menu-pane {
+/* Operation and Options of an HR module (components/nav/MenuPanel): a centered overlay, like the ⌘K command palette,
+   over a dark blurred backdrop, with Rigo's groups as cards and a filter on top. */
+.hj-menu-overlay {
   position: fixed;
-  top: 12px;
+  inset: 0;
   z-index: 300;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(24px, 8vh, 110px) 16px 24px;
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: hj-menu-overlay-in 140ms var(--hj-ease);
+}
+@keyframes hj-menu-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+.hj-menu-pane {
+  position: relative;
+  width: min(880px, 100%);
   overflow: hidden;
   border-radius: var(--hj-radius-container);
   background: var(--hj-glass-thick);
@@ -586,19 +603,31 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 @keyframes hj-menu-pane-in {
   from {
     opacity: 0;
-    transform: translateX(-6px);
+    transform: translateY(-10px) scale(0.98);
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .hj-menu-overlay,
   .hj-menu-pane {
     animation: none;
+  }
+  .hj-menu-card-chevron {
+    transition: none;
+  }
+}
+/* Reduced transparency / more contrast: drop the live blur, keep the dim. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .hj-menu-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(0, 0, 0, 0.55);
   }
 }
 .hj-menu-panel {
   display: flex;
   flex-direction: column;
-  width: min(800px, calc(100vw - 320px));
-  max-height: calc(100dvh - 24px);
+  width: 100%;
+  max-height: min(760px, calc(100dvh - 140px));
 }
 .hj-menu-panel-head {
   display: flex;
@@ -616,36 +645,122 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 .hj-menu-panel-filter {
   flex: 0 1 240px;
 }
+.hj-menu-expand-all {
+  flex: none;
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--hj-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-menu-expand-all:hover,
+.hj-menu-expand-all:focus-visible {
+  background: var(--hj-hover);
+}
 .hj-menu-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 10px 14px;
 }
-.hj-menu-panel-cols {
-  columns: 220px 3;
-  column-gap: 8px;
+/* The card mosaic: Rigo's groups as calm cards, packed into columns so the small ones sit two to a column instead of
+   leaving a wall of links. Cards never split across a column. A single-group area flows as one plain list instead. */
+.hj-menu-cards {
+  columns: 250px 3;
+  column-gap: 12px;
 }
-.hj-menu-panel-group {
+.hj-menu-card {
   break-inside: avoid;
-  padding-bottom: 12px;
+  margin: 0 0 10px;
+  padding: 4px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  border-radius: 14px;
+  box-shadow: var(--hj-shadow-card);
 }
-.hj-menu-panel-group h3 {
+/* The card heading is the collapse toggle: a full-width button that opens or closes the group below it. */
+.hj-menu-card-head {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-menu-card-head:hover,
+.hj-menu-card-head:focus-visible {
+  background: var(--hj-hover);
+}
+.hj-menu-card-chevron {
+  flex: none;
+  color: var(--hj-text-3);
+  transition: transform 150ms var(--hj-ease);
+}
+.hj-menu-card-head[aria-expanded='false'] .hj-menu-card-chevron {
+  transform: rotate(-90deg);
+}
+.hj-menu-card > ul {
+  padding: 0 2px 4px;
+}
+.hj-menu-card-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--hj-fill-soft);
+  color: var(--hj-text-2);
+}
+.hj-menu-card-head h3 {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
-  padding: 6px 10px 4px;
+  color: var(--hj-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+}
+.hj-menu-card-count {
+  flex: none;
   color: var(--hj-text-3);
   font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
-.hj-menu-panel-group ul {
+.hj-menu-card ul,
+.hj-menu-flat {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.hj-menu-panel-group a {
+.hj-menu-flat {
+  columns: 220px 3;
+  column-gap: 8px;
+}
+.hj-menu-flat li {
+  break-inside: avoid;
+}
+.hj-menu-card a,
+.hj-menu-flat a {
   display: block;
-  padding: 5px 10px;
+  padding: 6px 8px;
   border-radius: 8px;
   color: var(--mantine-color-text);
   font-size: var(--mantine-font-size-sm);
@@ -653,12 +768,15 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   text-decoration: none;
   transition: background-color 120ms var(--hj-ease);
 }
-.hj-menu-panel-group a:hover,
-.hj-menu-panel-group a:focus-visible {
-  background: var(--hj-fill-soft);
+.hj-menu-card a:hover,
+.hj-menu-card a:focus-visible,
+.hj-menu-flat a:hover,
+.hj-menu-flat a:focus-visible {
+  background: var(--hj-hover);
 }
-.hj-menu-panel-group a[aria-current] {
-  background: var(--hj-fill-soft);
+.hj-menu-card a[aria-current],
+.hj-menu-flat a[aria-current] {
+  background: var(--hj-fill);
   font-weight: 600;
 }
 .hj-menu-panel-empty {
@@ -681,7 +799,8 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
     order: 3;
     flex: 1 1 100%;
   }
-  .hj-menu-panel-cols {
+  .hj-menu-cards,
+  .hj-menu-flat {
     columns: auto;
   }
 }
