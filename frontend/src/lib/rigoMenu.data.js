@@ -494,7 +494,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Education",
-                "to": "/reports?report=education",
+                "to": "/reports/education",
                 "desc": "Every qualification on file with level, degree, institution and year.",
                 "keywords": [
                   "qualification"
@@ -561,7 +561,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Reference",
-                "plan": "RP-18",
+                "to": "/reports/references",
                 "desc": "Referees each employee gave, with organisation, position and contacts.",
                 "keywords": [
                   "referee"
@@ -569,7 +569,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Experience",
-                "to": "/reports/builder",
+                "to": "/reports/experience",
                 "desc": "Previous employment of each employee, from the builder's previous jobs dataset.",
                 "keywords": [
                   "previous employment"

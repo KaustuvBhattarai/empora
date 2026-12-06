@@ -21,6 +21,7 @@ from . import events as events_mod
 from . import job_descriptions as jd
 from . import mass_events
 from . import service as svc
+from .record_reports import RecordReportQuery
 from .serializers import (EventReasonIn, EventTypeIn, AvatarIn, BranchIn, ChangeHistoryQueryIn, ChangeIn, ChangeRequestsQueryIn, DesignationIn, DirectoryQuery,
                           EventsQueryIn, MyTeamQuery, PolicyIn, UnitIn)
 
@@ -277,6 +278,23 @@ class FieldHistoryCsvView(ApiView):
     @extend_schema(operation_id='people_field_history_csv', parameters=[ChangeHistoryQueryIn], responses={(200, 'text/csv'): str})
     def get(self, request):
         return change_register.field_history_csv(request.user, _query(request))
+
+
+# ---------------------------------------------------------------- employee record reports (RP-18)
+
+class RecordReportView(ApiView):
+    @extend_schema(operation_id='people_record_report', parameters=[RecordReportQuery], responses=dict)
+    def get(self, request, kind):
+        """Education, previous employment or references on file for everyone, filtered and paginated (HR)."""
+        from . import record_reports
+        return Response(record_reports.report(request.user, kind, _query(request)))
+
+
+class RecordReportCsvView(ApiView):
+    @extend_schema(operation_id='people_record_report_csv', parameters=[RecordReportQuery], responses={(200, 'text/csv'): str})
+    def get(self, request, kind):
+        from . import record_reports
+        return record_reports.report_csv(request.user, kind, _query(request))
 
 
 class ChangeRequestView(ApiView):

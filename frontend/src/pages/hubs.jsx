@@ -138,6 +138,9 @@ const RecognitionPage = lazy(() => import('./engage/RecognitionPage'));
 const FeaturesPage = lazy(() => import('./hr/FeaturesPage'));
 const ReportsPage = lazy(() => import('./hr/ReportsPage'));
 const ReportBuilderPage = lazy(() => import('./hr/ReportBuilderPage'));
+const EducationReportPage = lazy(() => import('./people/EducationReportPage'));
+const ExperienceReportPage = lazy(() => import('./people/ExperienceReportPage'));
+const ReferencesReportPage = lazy(() => import('./people/ReferencesReportPage'));
 const GroupOverviewPage = lazy(() => import('./group/GroupOverviewPage'));
 const GroupPeoplePage = lazy(() => import('./group/GroupPeoplePage'));
 const GroupReportsPage = lazy(() => import('./group/GroupReportsPage'));
@@ -173,6 +176,9 @@ export function ReportsHub() {
       pages={[
         { path: '/reports', element: <ReportsPage /> },
         { path: '/reports/builder', element: <ReportBuilderPage /> },
+        { path: '/reports/education', element: <EducationReportPage /> },
+        { path: '/reports/experience', element: <ExperienceReportPage /> },
+        { path: '/reports/references', element: <ReferencesReportPage /> },
       ]}
     />
   );

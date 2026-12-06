@@ -18,7 +18,7 @@ from empora.core.crypto import field_cipher
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError, ValidationError
 from empora.core.validation import validate
 from empora.db.models import (Employee, EmployeeBackground, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
-                              EmployeeExperience, EmployeeFamily)
+                              EmployeeExperience, EmployeeFamily, EmployeeReference)
 
 from .history import record_field_changes
 from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, MASKED, SECTION_SERIALIZERS, VEHICLE_CATEGORIES  # noqa: F401
@@ -95,8 +95,9 @@ LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment', 're
               'seminars': 'Seminars', 'publications': 'Publications', 'activities': 'Extra activities', 'awards': 'Awards'}
 
 # Background records kept in employee_background, one row each (CH-11): the section and the kind of its rows. Skills
-# and languages are the two lists of the 'skills' section.
-BACKGROUND_SECTIONS = {'references': 'reference', 'seminars': 'seminar', 'publications': 'publication',
+# and languages are the two lists of the 'skills' section. References are a structured list of their own
+# (EmployeeReference, RP-18), not a background record.
+BACKGROUND_SECTIONS = {'seminars': 'seminar', 'publications': 'publication',
                        'activities': 'activity', 'awards': 'award'}
 # Records that carry a file in Rigo: a skill and an award (education has its own column).
 FILE_KINDS = ('skill', 'award')
@@ -250,6 +251,8 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
         'passed_month', 'grade_type', 'major_subjects', 'file_id')
     experience = EmployeeExperience.objects.filter(employee_id=employee_id).order_by('sort').values(
         'organisation', 'designation', 'from_date', 'to_date', 'responsibilities', 'reason_for_leaving', 'place', 'country')
+    references = EmployeeReference.objects.filter(employee_id=employee_id).order_by('sort', 'name').values(
+        'name', 'organisation', 'position', 'phone', 'email')
     return {
         'personal': {'gender': e['gender'], 'dob': _iso(e['dob']), 'civilStatus': e['civil_status'], 'maritalStatus': e['marital_status'],
                      'bloodGroup': e['blood_group'], 'nationality': e['nationality']},
@@ -288,6 +291,9 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
                                  for x in experience]},
         # Skills with their level and languages with their fluency (CH-11); employee.skills and .languages keep the names.
         'skills': {'skills': _background(employee_id, 'skill'), 'languages': _background(employee_id, 'language')},
+        # References (RP-18), one structured row each; jobTitle is the stored position column.
+        'references': {'items': [{'name': r['name'], 'organisation': r['organisation'], 'jobTitle': r['position'],
+                                  'email': r['email'], 'phone': r['phone']} for r in references]},
         **{section: {'items': _background(employee_id, kind)} for section, kind in BACKGROUND_SECTIONS.items()},
         'health': {'height': e['height'], 'weightKg': js_num(e['weight_kg']), 'birthmark': e['birthmark'],
                    'healthStatus': e['health_status'], 'healthCondition': e['health_condition'],
@@ -555,6 +561,10 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'organisation': x['organisation'], 'designation': x.get('designation'), 'from_date': x.get('fromDate'),
             'to_date': x.get('toDate'), 'responsibilities': x.get('responsibilities'), 'reason_for_leaving': x.get('reasonForLeaving'),
             'place': x.get('place'), 'country': x.get('country')})
+    elif section == 'references':
+        replace(EmployeeReference, v['items'], lambda x: {
+            'name': x['name'], 'organisation': x.get('organisation'), 'position': x.get('jobTitle'),
+            'phone': x.get('phone'), 'email': x.get('email')})
     elif section == 'skills':
         cols = {}
         if g('skills') is not U:

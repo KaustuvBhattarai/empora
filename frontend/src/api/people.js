@@ -124,6 +124,10 @@ export const people = {
   fieldHistory: (q = {}) => get('/people/field-history', q),
   fieldHistoryCsv: (q = {}, filename = 'change-history.csv') =>
     download(`/people/field-history.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
+  // Employee record reports (RP-18): education, experience and references on file; kind = 'education' | 'experience' | 'references'.
+  recordReport: (kind, q = {}) => get(`/people/record-reports/${kind}`, q),
+  recordReportCsv: (kind, q = {}, filename) =>
+    download(`/people/record-reports/${kind}.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
   request: (id, reveal = false) => get(`/people/change-requests/${id}`, reveal ? { reveal: '1' } : undefined),
 
   setMyAvatar: (fileId) => post('/people/me/avatar', { fileId }),

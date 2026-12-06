@@ -652,6 +652,29 @@ class EmployeeExperience(models.Model):
         return f'EmployeeExperience {self.id}'
 
 
+class EmployeeReference(models.Model):
+    """A referee an employee gave (RP-18, Rigo's Employee Reference): name, organisation, position and contacts.
+    Scoped through the employee, like family members and emergency contacts; one structured row each, replacing the
+    reference records Rigo kept loosely in employee_background (CH-11)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_references')
+    name = models.TextField()
+    organisation = models.TextField(blank=True, null=True)
+    position = models.TextField(blank=True, null=True)
+    phone = models.TextField(blank=True, null=True)
+    email = models.TextField(blank=True, null=True)
+    sort = models.SmallIntegerField(db_default=0)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_reference'
+
+    def __str__(self):
+        return str(self.name)
+
+
 class EmployeeFamily(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_families')
