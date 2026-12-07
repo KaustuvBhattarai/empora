@@ -317,6 +317,8 @@ def auto_clock_out(now: datetime | None = None) -> int:
                         .filter(status=AttendanceDay.Status.INCOMPLETE, locked_at__isnull=True, local_date__gte=since,
                                 shift__isnull=False)
                         .exclude(Exists(auto_punch))
+                        # A first-and-last-scan day still open has no clock-out yet by design (attendance/jobs.py).
+                        .exclude(flags__contains=[{'kind': 'DayOpen'}])
                         .values('employee_id', 'local_date', 'employee__emp_code', 'shift__start_time', 'shift__end_time'))
             if not days:
                 continue

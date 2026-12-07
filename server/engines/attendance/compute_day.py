@@ -72,8 +72,16 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     # Only punches inside the window belong to this day (or HR assigned to it); the rest is off-shift for this date.
     punches = sort_punches(p for p in inp.punches if _belongs(p, local_date, window.start_ms, window.end_ms))
 
-    result = pair_punches(punches, shift.pairing_mode)
-    pairs, unpaired = result.pairs, result.unpaired
+    # First and last scan: the first scan is the clock-in and the last scan of the day the clock-out. While the day's
+    # window is still open the last scan so far may be a lift or a restroom, so there is no clock-out yet: the person
+    # is in, and nothing is judged on hours (absent, half day, early out, overtime) until the window closes.
+    day_open = bool(punches) and shift.pairing_mode == 'first_last' and inp.as_of_ms is not None \
+        and inp.as_of_ms < window.end_ms
+    if day_open:
+        pairs, unpaired = (), ()
+    else:
+        result = pair_punches(punches, shift.pairing_mode)
+        pairs, unpaired = result.pairs, result.unpaired
 
     gross: Number = 0
     break_min: Number = 0
@@ -107,7 +115,7 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     if day_type != 'working':
         # Holiday/WeeklyOff > everything. Never Absent on an off day (plan §10.7).
         status = 'Holiday' if ctx.holiday else 'WeeklyOff'
-        if punches:
+        if punches and not day_open:
             flags.append(Flag('HolidayWork', worked_min=worked_min))
             run_ot()
     elif ctx.leave == 'full':
@@ -167,7 +175,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
             flags.append(Flag('Late', minutes=late_min))
         if early_min > 0:
             flags.append(Flag('EarlyOut', minutes=early_min))
-        run_ot()
+        if not day_open:
+            run_ot()
 
     if day_type == 'working' and ctx.leave in ('first_half', 'second_half'):
         flags.append(Flag('HalfDayLeave', half=ctx.leave))
@@ -181,13 +190,16 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
         flags.append(Flag('UnpairedPunch', punch_id=p.id))
     if unpaired and punches and unpaired[-1].id == punches[-1].id and unpaired[-1].direction != 'out':
         flags.append(Flag('MissingOut'))
+    if day_open:
+        # When the window closes; the worker recomputes the day then, and the last scan becomes the clock-out.
+        flags.append(Flag('DayOpen', until_ms=window.end_ms))
 
     return _finalize(dict(
         employee_id=employee_id, local_date=local_date, shift_code=shift.code, status=status, window=window,
         scheduled_min=scheduled_min, first_in_ms=first_in_ms, last_out_ms=last_out_ms, worked_min=worked_min,
         break_min=break_min, late_min=late_min, early_min=early_min, ot=ot, flags=tuple(flags), pairs=pairs,
         punch_ids=tuple(p.id for p in punches),
-    ), punches, inp)
+    ), punches, inp, day_open=day_open)
 
 
 def _overlap_min(a0: Number, a1: Number, b0: Number, b1: Number) -> float:
@@ -253,7 +265,7 @@ def _half_day_windows(ctx: DayContext, midnight: int, start_min: int, crosses_mi
     return out
 
 
-def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput) -> AttendanceDay:
+def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput, *, day_open: bool = False) -> AttendanceDay:
     inputs_hash = sha256_hex(canonical_json({
         'employeeId': inp.employee_id,
         'localDate': inp.local_date,
@@ -263,5 +275,8 @@ def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput) -> Attendan
         # A punch's assigned day is hashed only when it has one, so every other day keeps its stored hash.
         'punches': [{'id': p.id, 'at': p.at, 'direction': p.direction, 'verifyMode': p.verify_mode, 'source': p.source,
                      **({'day': p.day} if p.day else {})} for p in punches],
+        # Whether the day is still open, not the time it was computed at: the hash holds while the day stays open and
+        # changes once when it closes, and a closed day keeps the hash it always had.
+        **({'open': True} if day_open else {}),
     }))
     return AttendanceDay(**day, inputs_hash=inputs_hash)

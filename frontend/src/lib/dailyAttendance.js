@@ -11,9 +11,11 @@ const flagged = (r, kind) => (r.flags ?? []).some((f) => f.kind === kind);
 export const onLeave = (r) => r.status === 'OnLeave' || r.status === 'HalfDayLeave';
 export const notYetIn = (r) => !r.first_in && !OFF_DAYS.has(r.status) && !onTravel(r);
 
-/** A punch is missing once the day is over: an unpaired punch, or a clock-in with no clock-out on a past day. */
+/** A punch is missing once the day is over: an unpaired punch, or a clock-in with no clock-out on a past day. A day
+ * still open (first and last scan, window not closed) has no clock-out yet by design: the last scan becomes it. */
 export const missingPunch = (r, { isToday = false } = {}) =>
-  r.status === 'Incomplete' || flagged(r, 'UnpairedPunch') || (!isToday && flagged(r, 'MissingOut'));
+  !flagged(r, 'DayOpen') &&
+  (r.status === 'Incomplete' || flagged(r, 'UnpairedPunch') || (!isToday && flagged(r, 'MissingOut')));
 
 /** The views of a day, in RigoHR's order. `key` is the `filter` in the page address; the first seven keep the keys
  * dashboards and insights already link to. */

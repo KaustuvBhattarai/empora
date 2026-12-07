@@ -107,8 +107,8 @@ def check(user: AuthUser, query: dict) -> dict:
         days = days.filter(employee_id=q['employeeId'])
     else:
         night = Q(shift__end_time__lte=F('shift__start_time'))
-        issue = Q(status=AttendanceDay.Status.INCOMPLETE) | Q(flags__contains=[{'kind': 'MissingOut'}]) | Q(
-            flags__contains=[{'kind': 'UnpairedPunch'}])
+        issue = (Q(status=AttendanceDay.Status.INCOMPLETE) | Q(flags__contains=[{'kind': 'MissingOut'}]) | Q(
+            flags__contains=[{'kind': 'UnpairedPunch'}])) & ~Q(flags__contains=[{'kind': 'DayOpen'}])
         touched = Q(employee_id__in=[e for e, d in edited if d == lo])
         days = days.filter(night | issue | touched, employee__status=Employee.Status.ACTIVE)
     found = list(days.order_by('employee__emp_code', 'local_date').values(

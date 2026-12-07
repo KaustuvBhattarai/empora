@@ -18,6 +18,7 @@ from engines.attendance import (
     compute_day, local_date_of,
 )
 
+from empora.core import clock
 from empora.core.errors import BadRequestError, NotFoundError
 from empora.db.models import AttendanceDay, Employee, OtSlip, PayrollPeriod, RecomputeQueue
 from empora.ot.auto_rules import rule_for_day
@@ -155,8 +156,11 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         # Only on a day an automatic overtime rule covers, so every other day keeps its inputs hash.
         ot_after_min=auto_rule[0] if auto_rule else None)
     policy = with_employee_ot(policy_from_settings(policy_raw), repo.employee_ot_rule(employee['company_id'], employee_id))
+    # The time of computation, for a first-and-last-scan shift: its day stays open (no clock-out yet) until the window
+    # closes, and the worker's closeOpenDays job recomputes it then (attendance/jobs.py).
+    as_of = repo.to_ms(clock.now()) if shift and shift.pairing_mode == 'first_last' else None
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
-                                      punches=tuple(punches), ctx=ctx, policy=policy))
+                                      punches=tuple(punches), ctx=ctx, policy=policy, as_of_ms=as_of))
     flags = day.flags + (Flag(kind='UnpaidLeave'),) if leave.cover != 'none' and not leave.paid else day.flags
     if day.status in ('WeeklyOff', 'Holiday') and repo.unpaid_day_off(employee_id, local_date):
         # A day off that an approved unpaid leave charged is a day of loss of pay (B8; payroll/runs.py LOSS_OF_PAY).

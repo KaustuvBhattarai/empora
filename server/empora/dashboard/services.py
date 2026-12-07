@@ -102,7 +102,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         present=Count('id', filter=on_today & Q(status__in=ATTENDED)),
         late=Count('id', filter=on_today & Q(late_min__gt=0)),
         absent=Count('id', filter=on_today & Q(status=S.ABSENT)),
-        exceptions=Count('id', filter=Q(locked_at__isnull=True) & (
+        exceptions=Count('id', filter=Q(locked_at__isnull=True) & ~Q(flags__contains=[{'kind': 'DayOpen'}]) & (
             Q(status__in=(S.INCOMPLETE, S.ABSENT)) | Q(flags__contains=[{'kind': 'OTPreapprovalMissing'}])
             | Q(flags__contains=[{'kind': 'OTCapExceeded'}]))))
     headcount = Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).count()

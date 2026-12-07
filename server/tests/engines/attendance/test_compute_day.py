@@ -164,3 +164,79 @@ class TestInputsHash:
         assert run(replace(GENERAL, grace_in_min=10), [punch(D, '10:00'), punch(D, '18:00')]).inputs_hash != base.inputs_hash
         v2 = replace(DEFAULT_POLICY, version='v2')
         assert run(GENERAL, [punch(D, '10:00'), punch(D, '18:00')], ctx(), v2).inputs_hash != base.inputs_hash
+
+
+class TestFirstLastOpenDay:
+    """A terminal that also opens doors records lifts and restrooms: with first_last the first scan is the clock-in and
+    the last scan of the day the clock-out, and until the day's window closes there is no clock-out yet."""
+
+    SHIFT = replace(GENERAL, pairing_mode='first_last', break_minutes=30)
+    # GENERAL 10:00-18:00 with the default policy: the window closes at 18:00 + max(120, cap + 120) = 00:00.
+
+    def at(self, scans, as_of, c=None):
+        return compute_day(ComputeDayInput('E1', D, self.SHIFT, tuple(scans), c or ctx(), DEFAULT_POLICY, as_of_ms=as_of))
+
+    def test_open_day_is_in_with_no_clock_out(self):
+        scans = [punch(D, '10:20'), punch(D, '10:20'), punch(D, '12:05'), punch(D, '12:15')]
+        day = self.at(scans, local_time_ms(D, '12:30'))
+        assert day.status == 'Incomplete'
+        assert day.first_in_ms == scans[0].at
+        assert day.last_out_ms is None
+        assert day.worked_min == 0 and day.early_min == 0 and day.ot.minutes == 0
+        assert day.late_min == 5
+        assert Flag('Late', minutes=5) in day.flags
+        assert Flag('DayOpen', until_ms=day.window.end_ms) in day.flags
+        assert not any(f.kind in ('MissingOut', 'UnpairedPunch', 'EarlyOut') for f in day.flags)
+
+    def test_two_scans_seconds_apart_do_not_clock_out(self):
+        a, b = punch(D, '13:06'), Punch('p-b', local_time_ms(D, '13:06') + 17_000, 'unknown', 'face', 'hikvision')
+        day = self.at([a, b], local_time_ms(D, '13:10'))
+        assert day.status == 'Incomplete' and day.last_out_ms is None
+
+    def test_closed_day_takes_the_last_scan_as_clock_out(self):
+        scans = [punch(D, '10:00'), punch(D, '12:05'), punch(D, '15:30'), punch(D, '18:10')]
+        day = self.at(scans, local_time_ms(D, '00:00', 1))
+        assert day.status == 'Present'
+        assert day.first_in_ms == scans[0].at and day.last_out_ms == scans[-1].at
+        assert day.worked_min == 490 - 30   # 10:00-18:10 less the 30-minute break
+        assert not any(f.kind == 'DayOpen' for f in day.flags)
+
+    def test_closed_is_the_same_day_as_without_a_time(self):
+        scans = [punch(D, '10:00'), punch(D, '18:00')]
+        closed = self.at(scans, local_time_ms(D, '00:00', 1))
+        plain = compute_day(ComputeDayInput('E1', D, self.SHIFT, tuple(scans), ctx(), DEFAULT_POLICY))
+        assert closed == plain
+
+    def test_hash_holds_while_open_and_changes_once_closed(self):
+        scans = [punch(D, '10:00'), punch(D, '11:00')]
+        noon, two = self.at(scans, local_time_ms(D, '12:00')), self.at(scans, local_time_ms(D, '14:00'))
+        closed = self.at(scans, local_time_ms(D, '00:00', 1))
+        assert noon.inputs_hash == two.inputs_hash
+        assert closed.inputs_hash != noon.inputs_hash
+
+    def test_only_first_last_reads_the_time(self):
+        scans = [punch(D, '10:00'), punch(D, '10:01')]
+        day = compute_day(ComputeDayInput('E1', D, GENERAL, tuple(scans), ctx(), DEFAULT_POLICY,
+                                          as_of_ms=local_time_ms(D, '10:05')))
+        assert day.last_out_ms == scans[1].at
+        assert not any(f.kind == 'DayOpen' for f in day.flags)
+
+    def test_no_scans_is_not_open(self):
+        day = self.at([], local_time_ms(D, '12:00'))
+        assert day.status == 'Absent'
+        assert not any(f.kind == 'DayOpen' for f in day.flags)
+
+    def test_open_on_a_weekly_off_waits_for_the_close_to_count_the_work(self):
+        scans = [punch(D, '10:00'), punch(D, '15:00')]
+        open_ = self.at(scans, local_time_ms(D, '16:00'), ctx(weekly_off=True))
+        assert open_.status == 'WeeklyOff'
+        assert not any(f.kind == 'HolidayWork' for f in open_.flags)
+        closed = self.at(scans, local_time_ms(D, '00:00', 1), ctx(weekly_off=True))
+        assert any(f.kind == 'HolidayWork' for f in closed.flags)
+
+    def test_night_shift_stays_open_past_midnight(self):
+        shift = replace(NIGHT, pairing_mode='first_last')
+        scans = [punch(D, '21:55'), punch(D, '02:00', 1)]
+        day = compute_day(ComputeDayInput('E1', D, shift, tuple(scans), ctx(), DEFAULT_POLICY,
+                                          as_of_ms=local_time_ms(D, '03:00', 1)))
+        assert day.status == 'Incomplete' and day.last_out_ms is None

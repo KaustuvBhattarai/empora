@@ -169,7 +169,7 @@ def exceptions(user: AuthUser, query: dict) -> dict:
     flagged = Q(status__in=(AttendanceDay.Status.INCOMPLETE, AttendanceDay.Status.ABSENT))
     for kind in EXCEPTION_FLAGS:
         flagged |= Q(flags__contains=[{'kind': kind}])
-    open_today = Q(local_date=npt_today(), status=AttendanceDay.Status.INCOMPLETE)
+    open_today = Q(local_date=npt_today(), status=AttendanceDay.Status.INCOMPLETE) | Q(flags__contains=[{'kind': 'DayOpen'}])
     scoped = (latest_days().for_company(company_id_of(user))
               .filter(flagged, local_date__range=(q['from'], q['to']), locked_at__isnull=True)
               .filter(_team(user, has_module(user, 'attendance'), F('local_date'))))

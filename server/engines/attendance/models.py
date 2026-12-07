@@ -234,6 +234,7 @@ class Flag(_Json):
     HalfDayLeave, HalfDayOff (a half-day weekly off, LV-15): half. UnpairedPunch: punch_id. MissingOut/UnpaidLeave/AutoClockOut: nothing.
     OffDayPunches: count (punches on a roster "Off" day that has no shift to measure them with).
     Travel: trip_id (a working day of an approved trip, AT-1).
+    DayOpen: until_ms (a first-and-last-scan day whose window is still open: no clock-out yet; ComputeDayInput.as_of_ms).
     ShortLeave is hourly leave inside the shift: its minutes count toward the thresholds and excuse late/early."""
     kind: str
     minutes: Optional[Number] = _optional()
@@ -243,6 +244,7 @@ class Flag(_Json):
     punch_id: Optional[str] = _optional()
     count: Optional[Number] = _optional()
     trip_id: Optional[str] = _optional()
+    until_ms: Optional[Number] = _optional()
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,6 +280,10 @@ class ComputeDayInput(_Json):
     punches: tuple[Punch, ...]
     ctx: DayContext
     policy: AttendancePolicy
+    # When the day is computed (epoch ms). Only a first_last shift reads it: until its window closes, the last scan so
+    # far is not the clock-out (a terminal that also opens doors records lifts and restrooms too), so the day stays
+    # open. None computes the day as closed, as before.
+    as_of_ms: Optional[Number] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'ComputeDayInput':

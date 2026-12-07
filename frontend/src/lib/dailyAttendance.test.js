@@ -53,6 +53,13 @@ describe('day views', () => {
     expect(dayViews({ isToday: true }).find((v) => v.key === 'notyet').label).toBe('Not yet in');
   });
 
+  it('a day still open (first and last scan) is not a missing punch, even from yesterday', () => {
+    const open = { status: 'Incomplete', first_in: 'x', flags: [{ kind: 'DayOpen', untilMs: 1 }] };
+    expect(missingPunch(open, { isToday: true })).toBe(false);
+    expect(missingPunch(open, { isToday: false })).toBe(false);
+    expect(missingPunch({ status: 'Incomplete', first_in: 'x', flags: [] }, { isToday: false })).toBe(true);
+  });
+
   it('a traveller or someone on leave is not "not yet in"', () => {
     expect(notYetIn({ status: 'Travel' })).toBe(false);
     expect(notYetIn({ status: 'OnLeave' })).toBe(false);

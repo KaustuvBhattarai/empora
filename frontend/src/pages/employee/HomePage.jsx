@@ -48,6 +48,8 @@ export function describeFlag(f) {
       return `Left ${f.minutes} min early`;
     case 'MissingOut':
       return 'No clock-out yet';
+    case 'DayOpen':
+      return 'Your last scan of the day will be your clock-out';
     case 'UnpairedPunch':
       return 'A clock-in or clock-out could not be paired';
     case 'OTPreapprovalMissing':
@@ -201,7 +203,9 @@ export default function HomePage() {
   // While someone is still at work, "no clock-out yet" is expected, not a problem.
   const working =
     liveStatus(day?.status, { date: dateIso, today: todayNpt(), lastOut: day?.last_out, firstIn: day?.first_in }) === 'Working';
-  const visibleFlags = (day?.flags ?? []).filter((f) => !(working && ['MissingOut', 'UnpairedPunch'].includes(String(f.kind))));
+  const visibleFlags = (day?.flags ?? []).filter(
+    (f) => !(working && ['MissingOut', 'UnpairedPunch', 'DayOpen'].includes(String(f.kind))),
+  );
   const clockedIn = nextDirection === 'out';
   const firstIn = punches.find((p) => p.direction === 'in' && !p.superseded);
   const worked = clockedIn ? workedFromPunches(punches, now) : (day?.worked_min ?? workedFromPunches(punches, now));
