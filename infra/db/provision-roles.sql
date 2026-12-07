@@ -164,7 +164,7 @@ BEGIN
     EXECUTE format('GRANT SELECT (id, employee_id, device_user_pin, modality, vendor_format, key_version, aad_hash, '
                    'enrolled_on_device_id, consent_id, created_at, shredded_at) ON public.biometric_template TO %I', gw);
     EXECUTE format('GRANT SELECT (id, company_id, status) ON public.employee TO %I', gw);
-    EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at) ON public.payroll_period TO %I', gw);
+    EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at, attendance_cutoff) ON public.payroll_period TO %I', gw);
     EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
     -- A terminal user number for every terminal of a branch, the fallback after device_user_map (industrial baseline).
     EXECUTE format('GRANT SELECT (branch_id, device_user_pin, valid, employee_id) ON public.branch_device_user TO %I', gw);
