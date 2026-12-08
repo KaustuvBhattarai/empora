@@ -59,6 +59,9 @@ urlpatterns = [
     path(f'{P}/change-requests', api.ChangeRequestsView.as_view(), name='api_requests'),
     path(f'{P}/field-history', api.FieldHistoryView.as_view(), name='api_people_field_history'),
     path(f'{P}/field-history.csv', api.FieldHistoryCsvView.as_view(), name='api_people_field_history_csv'),
+    # Employee record reports (RP-18): education, experience and references on file, with a CSV of each.
+    path(f'{P}/record-reports/<str:kind>.csv', api.RecordReportCsvView.as_view(), name='api_people_record_report_csv'),
+    path(f'{P}/record-reports/<str:kind>', api.RecordReportView.as_view(), name='api_people_record_report'),
     path(f'{P}/change-requests/<str:id>', api.ChangeRequestView.as_view(), name='api_request'),
     path(f'{P}/change-requests/<str:id>/proof', api.ChangeRequestProofView.as_view(), name='api_request_proof'),
     path('api/v1/me/proxied', api.MyProxiedView.as_view(), name='api_me_proxied'),

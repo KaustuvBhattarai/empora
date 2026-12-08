@@ -85,6 +85,9 @@ export const DEFAULTS = {
   blur: 0,
   /** How dates read (AD-26; Rigo's Application Date System): 'bs' Nepali, 'ad' English, or 'both' (BS, then AD in brackets). */
   dateDisplay: 'bs',
+  /** Show menu items for features Empora has not built yet (the ones marked "planned"). Off for a calmer menu; turn it
+   * on to preview what is coming. */
+  showPlanned: false,
 };
 
 function clamp(n, lo, hi, fallback) {
@@ -103,6 +106,7 @@ export function normalizePrefs(raw) {
     soften: clamp(v.soften, 0, 80, DEFAULTS.soften),
     blur: clamp(v.blur, 0, 40, DEFAULTS.blur),
     dateDisplay: ['bs', 'ad', 'both'].includes(v.dateDisplay) ? v.dateDisplay : DEFAULTS.dateDisplay,
+    showPlanned: v.showPlanned === true,
   };
 }
 
