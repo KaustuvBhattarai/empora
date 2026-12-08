@@ -174,6 +174,8 @@ FULL: frozenset[str] = frozenset({
     'head_assignment',
     # Education & Training records beyond education and experience (CH-11), rewritten like the other profile lists.
     'employee_background',
+    # References (RP-18), moved out of employee_background into a table of their own and rewritten the same way.
+    'employee_reference',
     # Professional licences (CH-12): the company's licence list (switched off, kept) and each person's licences
     # (removed by a date, kept).
     'licence_type', 'employee_licence',
