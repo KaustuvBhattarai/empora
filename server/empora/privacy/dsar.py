@@ -31,7 +31,7 @@ from psycopg.types.range import Range
 from empora.db.models import (SavedSignature, SignatureSigner, AdditionalResponsibility, AdvanceRequest, AllowanceRequest, AnnouncementAck, AppUser, ArrearsPaid,
                               AssetAssignment, AttendanceCarry, AttendanceReopen, BranchDeviceUser, CareerBatchRow, CareerEvent,
                               CitChangeRequest, CitPlan, Company, EducationFeeEntry, EmployeeAccess, EmployeeAttendanceRule,
-                              EmployeeBackground, EmployeeFacility, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
+                              EmployeeBackground, EmployeeFacility, EmployeeReference, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
                               EmployeeProxy, EmployeeVehicle, ExitSettlement, FlexiSettlement, HeadAssignment, InsurancePolicy,
                               ImportedAttendanceDay, LatePenaltyLine, LeaveAdjustmentRequest, LeaveEncashment,
                               LeaveSandwichException, ManualAttendanceMonth, PayChangeBatchRow,
@@ -126,6 +126,7 @@ SECTIONS: tuple[Section, ...] = (
     # facilities and vehicles, head appointments, access to company systems, who may act for the person, the
     # self-onboarding steps, rows of mass career events, and remote-area postings.
     S('educationAndTraining', EmployeeBackground, 'employee'),
+    S('references', EmployeeReference, 'employee'),              # RP-18: kept apart from educationAndTraining since 0300
     S('licences', EmployeeLicence, 'employee'),
     S('facilities', EmployeeFacility, 'employee'),
     S('vehicles', EmployeeVehicle, 'employee'),

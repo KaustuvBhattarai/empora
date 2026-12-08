@@ -80,7 +80,7 @@
  "people/change_requests.py": 10,
  "people/heads.py": 1,
  "people/mass_events.py": 1,
- "people/profile.py": 8,
+ "people/profile.py": 9,
  "people/service.py": 7,
  "performance/common.py": 3,
  "performance/conversations.py": 7,

@@ -41,9 +41,9 @@ class RecordReportQuery(serializers.Serializer):
     pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
 
 
-def _placement(today):
+def _placement(cid: str, today):
     """The employee's branch and department on a Nepal date, as annotations on a record (its `employee_id`)."""
-    a = EmployeeAssignment.objects.filter(employee=OuterRef('employee_id'), valid__contains=today)
+    a = EmployeeAssignment.objects.for_company(cid).filter(employee=OuterRef('employee_id'), valid__contains=today)
     return {'branch': Subquery(a.values('branch__name_en')[:1]), 'department': Subquery(a.values('org_unit__name_en')[:1])}
 
 
@@ -58,7 +58,7 @@ def _scoped(model, cid: str, f: dict, today):
     s = (f.get('q') or '').strip()
     if s:
         qs = qs.filter(Q(employee__name_en__icontains=s) | Q(employee__emp_code__icontains=s))
-    return qs.annotate(e_code=F('employee__emp_code'), e_name=F('employee__name_en'), **_placement(today))
+    return qs.annotate(e_code=F('employee__emp_code'), e_name=F('employee__name_en'), **_placement(cid, today))
 
 
 def _common(x: dict) -> dict:
