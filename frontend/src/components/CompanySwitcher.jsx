@@ -1,4 +1,4 @@
-import { Badge, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
+import { Badge, Box, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconSelector } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useCompanies } from '../auth/CompaniesProvider';
@@ -40,16 +40,18 @@ function CompanyMark({ name, logo, size }) {
 }
 
 /**
- * The company this session works in, and the others the person can switch to. Shown only to people with more than
- * one company. `compact` is the form for the header (name only); without it, the full-width form for the phone
- * drawer (name, code and group). Each company shows its logo (CompanyMark). The menu lists every company with its full
- * name and the person's roles there; a tick marks the current one.
+ * The company this session works in, and the others the person can switch to. Everyone sees the company they work in;
+ * with one company it is a plain pill (no menu), with more it opens the menu. `compact` is the form for the header
+ * (name only); without it, the full-width form for the phone drawer (name, code and group). Each company shows its
+ * logo (CompanyMark). The menu lists every company with its full name and the person's roles there; a tick marks the
+ * current one.
  */
 export function CompanySwitcher({ compact }) {
   const { me, active, logos, switchTo } = useCompanies();
   const [busy, setBusy] = useState(null);
   const companies = me?.companies ?? [];
-  if (companies.length < 2 || !active) return null;
+  if (!active) return null;
+  const single = companies.length < 2;
 
   const markSize = compact ? 26 : 34;
   const choose = async (c) => {
@@ -62,6 +64,47 @@ export function CompanySwitcher({ compact }) {
       setBusy(null);
     }
   };
+
+  const face = (
+    <Group gap={compact ? 9 : 12} wrap="nowrap">
+      {busy ? (
+        <span className="hj-company-mark" data-busy style={{ '--size': `${markSize}px` }}>
+          <Loader size={16} />
+        </span>
+      ) : (
+        <CompanyMark name={active.name} logo={logos[active.id]} size={markSize} />
+      )}
+      <div style={{ minWidth: 0, flex: 1 }}>
+        {/* The header form is one line (full name on hover and in the menu); the drawer form wraps. */}
+        <Text size="sm" fw={500} truncate={compact ? 'end' : undefined} lh={1.25} title={compact ? active.name : undefined}>
+          {active.name}
+        </Text>
+        {compact ? null : (
+          <Text size="xs" c="dimmed" lh={1.25}>
+            {active.code}
+            {me?.groupName ? ` · ${me.groupName}` : ''}
+          </Text>
+        )}
+      </div>
+      {single ? null : <IconSelector size={15} color="var(--hj-text-3)" aria-hidden />}
+    </Group>
+  );
+
+  if (single)
+    return (
+      <Box
+        className={compact ? 'hj-company-switch hj-glass-control' : 'hj-company-switch'}
+        data-wide={compact ? undefined : true}
+        data-static
+        pl={compact ? 10 : 12}
+        pr={compact ? 16 : 12}
+        py={compact ? 0 : 10}
+        h={compact ? 44 : undefined}
+        style={{ maxWidth: compact ? 260 : undefined }}
+      >
+        {face}
+      </Box>
+    );
 
   return (
     <Menu position={compact ? 'bottom-end' : 'bottom-start'} width={compact ? 340 : 304} shadow="md" offset={6}>
@@ -76,28 +119,7 @@ export function CompanySwitcher({ compact }) {
           h={compact ? 44 : undefined}
           style={{ maxWidth: compact ? 260 : undefined }}
         >
-          <Group gap={compact ? 9 : 12} wrap="nowrap">
-            {busy ? (
-              <span className="hj-company-mark" data-busy style={{ '--size': `${markSize}px` }}>
-                <Loader size={16} />
-              </span>
-            ) : (
-              <CompanyMark name={active.name} logo={logos[active.id]} size={markSize} />
-            )}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              {/* The header form is one line (full name on hover and in the menu); the drawer form wraps. */}
-              <Text size="sm" fw={500} truncate={compact ? 'end' : undefined} lh={1.25} title={compact ? active.name : undefined}>
-                {active.name}
-              </Text>
-              {compact ? null : (
-                <Text size="xs" c="dimmed" lh={1.25}>
-                  {active.code}
-                  {me?.groupName ? ` · ${me.groupName}` : ''}
-                </Text>
-              )}
-            </div>
-            <IconSelector size={15} color="var(--hj-text-3)" aria-hidden />
-          </Group>
+          {face}
         </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>

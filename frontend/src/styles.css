@@ -881,7 +881,8 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   border-radius: 14px;
   background: var(--hj-fill-soft);
 }
-.hj-company-switch:hover {
+/* With one company the pill only shows it (data-static): no menu, so no hover. */
+.hj-company-switch:not([data-static]):hover {
   background: var(--hj-fill);
 }
 /* A company's mark in the switcher (CompanySwitcher.jsx): the circle cropped from its logo, edge to edge, or its

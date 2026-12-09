@@ -44,10 +44,11 @@ export function CompaniesProvider({ children }) {
   }, [user?.id, user?.companyId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The logos the switcher shows (the circles cropped from them), by company id: read after the list and on their
-  // own, and only for people who can switch. A company without one is not in the map.
-  const several = (me?.companies?.length ?? 0) > 1;
+  // own. The switcher shows the company even to people with one, so theirs is read too. A company without one is not
+  // in the map.
+  const hasCompany = (me?.companies?.length ?? 0) > 0;
   useEffect(() => {
-    if (!several) return undefined;
+    if (!hasCompany) return undefined;
     let alive = true;
     myCompanies
       .logos()
@@ -58,7 +59,7 @@ export function CompaniesProvider({ children }) {
     return () => {
       alive = false;
     };
-  }, [several, user?.id]);
+  }, [hasCompany, user?.id]);
 
   /** Work in another company. `next`: where to land there (a same-site path); default the current page, or its
    * hub root when the current address names a record of the old company, or home when the person's roles there do
