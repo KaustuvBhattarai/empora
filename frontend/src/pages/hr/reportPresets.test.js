@@ -51,7 +51,7 @@ describe("RigoHR's report names", () => {
       else if (!r.notNeeded && !r.unused) waiting.push(`${r.name} (${r.waiting})`);
     }
     // Only these wait for their own items; the test fails if another report loses its place.
-    expect(waiting).toEqual(['Reference (RP-18)', 'Legacy Performance Scores (RP-22)']);
+    expect(waiting).toEqual(['Legacy Performance Scores (RP-22)']);
   });
 
   it("finds an entry when HR searches by RigoHR's name", () => {

@@ -65,8 +65,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Knowledge, Skills and Other Abilities (KSAs)",
-                "plan": "CH-19",
-                "desc": "Records the knowledge, skills and abilities expected for each job.",
+                "to": "/performance/reviews?view=competencies",
+                "desc": "The knowledge, skill and ability statements reviews and job descriptions draw on.",
                 "keywords": [
                   "ksa",
                   "competencies"
@@ -146,7 +146,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Event Letters",
-                "plan": "EV-17",
+                "to": "/employees/documents?section=letters&view=events",
                 "desc": "Queue of approved events waiting for their letter, generated from the event template.",
                 "keywords": [
                   "letters",
@@ -453,7 +453,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Promotion Evaluation",
-                "plan": "RP-10",
+                "to": "/reports/builder?preset=promotion-evaluation",
                 "desc": "Service, qualification and time in level for each employee, to judge promotions.",
                 "keywords": [
                   "promotion"
@@ -470,7 +470,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Branch Movement",
-                "to": "/reports/builder",
+                "to": "/reports/builder?preset=branch-movement",
                 "desc": "Transfers between branches in a period, built from the career events dataset.",
                 "keywords": [
                   "transfer report"
@@ -495,7 +495,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Religion and Ethnicity",
-                "plan": "RP-24",
+                "notPlanned": "Empora does not record religion or ethnicity, by design.",
                 "desc": "Employees by religion and ethnicity; Empora does not record these by design.",
                 "keywords": [
                   "religion",
@@ -555,7 +555,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Service Period – PMS",
-                "plan": "RP-9",
+                "to": "/reports/builder?preset=service-period",
                 "desc": "Days each employee served in each branch, department or location in a period.",
                 "keywords": [
                   "service period"
@@ -563,7 +563,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Education Record – PMS",
-                "plan": "RP-10",
+                "to": "/reports/builder?preset=education-reviews",
                 "desc": "Highest education and time in job title for each employee on a date.",
                 "keywords": [
                   "highest education"
@@ -612,7 +612,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Current Status",
-                "to": "/reports/builder",
+                "to": "/reports/builder?preset=current-status",
                 "desc": "Each employee's current job status with the dates it started and ends.",
                 "keywords": [
                   "job status",
@@ -621,7 +621,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Family Report",
-                "to": "/reports/builder",
+                "to": "/reports/builder?preset=family",
                 "desc": "Family members of each employee, from the builder's family dataset.",
                 "keywords": [
                   "family"
@@ -905,7 +905,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Attendance Check",
-                "plan": "AT-8",
+                "to": "/attendance/check",
                 "desc": "One employee's attendance over a period with actions on each day.",
                 "keywords": [
                   "employee attendance"
@@ -1399,8 +1399,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Mail Payslips",
-                "plan": "PP-16",
-                "desc": "E-mail payslips to employees and track which were sent.",
+                "to": "/payroll",
+                "desc": "E-mail payslips from a locked pay run and track which were sent.",
                 "keywords": [
                   "email payslip"
                 ]
@@ -1544,7 +1544,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Advance Requests",
-                "plan": "PS-19",
+                "to": "/approvals?view=all&type=advance_request",
                 "desc": "Employees ask for a salary advance with amount, reason and instalments.",
                 "keywords": [
                   "advance request"
@@ -1668,8 +1668,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "PF Deduction Options",
-                "plan": "PS-17",
-                "desc": "Default, fixed amount or fixed percentage PF deduction per employee.",
+                "to": "/employees",
+                "desc": "Default, fixed amount or fixed percentage PF deduction, set in each employee's Profile under Retirement.",
                 "keywords": [
                   "pf"
                 ]
@@ -2583,8 +2583,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Policy and Rules",
-                "plan": "PS-19",
-                "desc": "Display options and policy text for overtime, allowance and travel requests.",
+                "to": "/payroll/options",
+                "desc": "The salary advance rule employees request within.",
                 "keywords": [
                   "policy text"
                 ]

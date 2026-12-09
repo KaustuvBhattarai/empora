@@ -764,6 +764,14 @@ export const SECTIONS = [
             keywords: ['overnight', 'night shift', 'overnight attendance check', 'move punch', 'previous day check-out'],
           },
           {
+            path: '/attendance/check',
+            label: 'Attendance check',
+            title: 'Employee attendance check',
+            description: "One employee's days for a month, with the counts and a fix on each day.",
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['employee attendance check', 'attendance of one employee', 'absent days', 'time issue'],
+          },
+          {
             path: '/attendance/time-requests',
             label: 'Time requests',
             description: 'Time requests and other attendance corrections by approval stage, with the device record; assign time.',

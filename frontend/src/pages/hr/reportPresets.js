@@ -204,6 +204,7 @@ export const RIGO_NAMES = {
   nominees: 'Nominee',
   emergency: 'Health and Emergency Contact',
   addresses: 'Address Report',
+  references: 'Reference',
   attrition: 'Attrition',
 };
 
@@ -228,7 +229,7 @@ export const RIGO_RECORD_REPORTS = [
   { name: 'Joining Records', preset: 'joining-records' },
   { name: 'Service Period - PMS', preset: 'service-period' },
   { name: 'Education Record - PMS', preset: 'education-reviews' },
-  { name: 'Reference', waiting: 'RP-18' },
+  { name: 'Reference', report: 'references' },
   { name: 'Experience', preset: 'experience' },
   { name: 'Legacy Performance Scores', waiting: 'RP-22' },
   { name: 'Address Report', report: 'addresses' },

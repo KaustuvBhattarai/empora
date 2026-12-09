@@ -211,7 +211,7 @@ describe('visibleNav per role', () => {
     expect(p.attendance).toBeUndefined();
 
     const a = menu(ROLE.attendance);
-    expect(a.attendance).toHaveLength(11); // includes Punch review (SEC-B-05), Time requests, Night shifts and the Leave & time dashboard
+    expect(a.attendance).toHaveLength(12); // includes Punch review (SEC-B-05), Time requests, Night shifts, Attendance check and the Leave & time dashboard
     expect(a.leave).toEqual([
       '/leave',
       '/leave/history',

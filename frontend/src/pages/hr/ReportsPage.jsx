@@ -453,6 +453,14 @@ export default function ReportsPage() {
       table: { path: people('education'), params: [{ kind: 'placement', status: true }], file: 'education' },
     },
     {
+      key: 'references',
+      category: 'People',
+      icon: ico(IconAddressBook),
+      title: 'References',
+      desc: 'Referees each employee gave, with their organisation, position and contacts.',
+      link: { to: '/reports/references', label: 'Open references' },
+    },
+    {
       key: 'licences',
       category: 'People',
       icon: ico(IconCertificate),
